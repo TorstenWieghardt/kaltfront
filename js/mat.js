@@ -12,7 +12,7 @@ const jobs = [], ldr = new THREE.TextureLoader();
 export const loaded = () => Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 12000))]); // fehlt ein Bild, geht es trotzdem los
 export function photo(name, srgb = true) {
   let ok; jobs.push(new Promise(r => { ok = r; })); const t = ldr.load(new URL(`../tex/${name}.jpg`, import.meta.url).href, ok, undefined, ok);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = LOW ? 4 : 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = LOW ? 4 : 16; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 // ---- Rauschen, auch im Shader ----

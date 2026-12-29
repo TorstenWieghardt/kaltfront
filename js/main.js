@@ -1,5 +1,6 @@
 import { Game, WEAPONS, SHOP, priceOf, TICK, SIDES, KNIFE, PISTOL, RIFLE, C4, FUSE, PLANT, DEFUSE, TO_WIN, HALF } from './sim.js';
 import { W, D, H, rects, SITES, HOUSES, siteAt, placeOf, heightAt } from './map.js';
+import { LOW } from './mat.js';
 import { View, matAt } from './view.js';
 import * as snd from './audio.js';
 import { Net, connect, clean, MODES } from './net.js';
@@ -9,16 +10,23 @@ const $ = i => document.getElementById(i), body = document.body, el = (p, t = 'd
 $('title').textContent = TITLE;
 const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('kf-' + k)); localStorage.setItem('kf-' + k, JSON.stringify(v)); } catch { return null; } };
 const view = new View($('view'));
+let slow = 0, frames = 0; // gemessene Zeit je Bild
 let game = new Game({ autopilot: true, level: 'mittel' }), state = 'menu', mode = 'demo', spec = null, net = null, acc = 0, lastT = 0, looked = [0, 0], shopOpen = false, boardOn = false;
 // state: menu, play, pause  /  mode: demo (Menübild), watch, play
-const conf = Object.assign({ sens: 1, vol: .7, level: 'mittel', mode: 'bombe', start: '0', aim: 'leicht', name: '', omode: 'ffa', obots: 'keine', looksens: 1, zoomsens: 1 }, store('conf') || {});
+const conf = Object.assign({ sens: 1, vol: .7, level: 'mittel', mode: 'bombe', start: '0', aim: 'leicht', grafik: 'auto', name: '', omode: 'ffa', obots: 'keine', looksens: 1, zoomsens: 1 }, store('conf') || {});
 
 // ---- Menü ----
-$('front').innerHTML = '<path d="M0 4H400" stroke="#2466f2" stroke-width="5"/>' + Array.from({ length: 10 }, (_, i) => `<path d="M${8 + i * 40} 4h24l-12 20z" fill="#2466f2"/>`).join('');
+$('front').innerHTML = '<path d="M0 4H400" stroke="#cfd8e0" stroke-width="5"/>' + Array.from({ length: 10 }, (_, i) => `<path d="M${8 + i * 40} 4h24l-12 20z" fill="#cfd8e0"/>`).join('');
 $('keys').innerHTML = [['WASD', 'Laufen'], ['Maus', 'Zielen, schießen'], ['Leertaste', 'Springen'], ['Rechtsklick', 'Zoom an und aus, kurzer Wurf'], ['Strg oder C', 'Ducken, im Sprung: höher'], ['1 bis 5, Mausrad', 'Waffe wählen, 5 Bombe'], ['Umschalt', 'Leise gehen'], ['E', 'Legen, entschärfen, aufheben'], ['R', 'Nachladen'], ['B', 'Kaufen und zurückgeben'], ['Tab', 'Punktestand'], ['G', 'Wegwerfen, was du hältst'], ['Q', 'Letzte Waffe'], ['Esc', 'Pause']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
 for (const k of ['mode', 'start', 'level', 'aim']) for (const r of document.querySelectorAll(`[name=${k}]`)) { r.checked = r.value === String(conf[k]); r.onchange = () => { conf[k] = r.value; store('conf', conf); }; }
 for (const k of ['sens', 'vol', 'looksens', 'zoomsens']) { $(k).value = conf[k]; $(k).oninput = () => { conf[k] = +$(k).value; store('conf', conf); if (k === 'vol') { snd.start(); snd.setVolume(conf.vol); snd.play('hit'); } }; }
 snd.setVolume(conf.vol);
+// Grafikstufe. Automatisch heißt: starke Karte bekommt Hoch, sonst Mittel. Der Name der Karte bleibt auf diesem Gerät
+const card = (() => { const g = view.r.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'), s = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); return { soft: /swiftshader|llvmpipe|basic render|software/i.test(s), strong: /RTX|GTX 980.*or similar|RX ?[679]\d{3}|Radeon Pro W|Arc.{0,6}[AB]\d{3}|Apple M\d+ (Pro|Max|Ultra)/i.test(s), chip: /Intel(?!.*Arc)|Radeon\(TM\) Graphics|Vega \d/i.test(s), name: (s.startsWith('ANGLE (') ? s.split(', ')[1] || '' : s).replace(/ANGLE Metal Renderer: | Direct3D.*| \(0x.*|\/PCIe.*|\(R\)|\(TM\)|\)$/g, '') }; })();
+let eased = false; // Automatik hat Hoch schon einmal zurückgenommen
+const setGfx = () => { if (!LOW) view.quality(conf.grafik === 'auto' ? card.strong && !eased ? 2 : 1 : +conf.grafik); };
+$('gpu').textContent = card.soft ? 'Dein Browser nutzt keine Grafikkarte. Schalte in den Browser-Einstellungen die Grafikbeschleunigung ein.' : card.chip ? card.name + ' ist der kleine Chip im Prozessor. Hat dein PC eine stärkere Karte, stell den Browser in Windows unter Anzeige, Grafik auf Hohe Leistung.' : card.name; $('gpu').className = card.soft || card.chip ? 'warn' : '';
+for (const q of document.querySelectorAll('[name=grafik]')) { q.checked = q.value === String(conf.grafik); q.onchange = () => { conf.grafik = q.value; eased = false; store('conf', conf); setGfx(); frames = 0; }; }
 function show(s) {
   state = s; body.classList.toggle('menu', s !== 'play'); body.classList.toggle('live', s === 'pause'); keys.clear(); mouse.l = mouse.r = false; latch = 0; release(false);
   $('play').textContent = s === 'pause' ? 'Weiter' : 'Spielen'; $('lead').textContent = s === 'pause' ? net ? 'Das Spiel läuft weiter, während du hier bist.' : 'Pause. Die Runde wartet auf dich.' : 'Fünf gegen fünf im verschneiten Eisbach. Leg die Bombe oder halte die Stellung.';
@@ -345,11 +353,10 @@ for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => clearT
 $('bombinfo').addEventListener('pointerdown', e => { if (!game.player.bomb) return; e.stopPropagation(); toss('bomb'); });
 function board() {
   const L = game.actors.filter(a => !a.gone).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths), row = a => `<tr class="${a === game.player && mode === 'play' ? 'me' : ''} ${a.hp > 0 ? '' : 'dead'}"><td class="s${tint(a)}">${a.name}</td><td>${a.kills}</td><td>${a.assists}</td><td>${a.heads}</td><td>${a.deaths}</td><td class="q">${a.shots ? Math.round(a.hits / a.shots * 100) : 0} %</td>${net ? `<td>${a.host || a.bot ? '' : (a === game.player && net.rtt || a.ping || 0) + ' ms'}</td>` : ''}</tr>`;
-  $('board').innerHTML = `<h2>Punktestand</h2><table><thead><tr><th>Spieler</th><th>Abschüsse</th><th>Assists</th><th>Kopftreffer</th><th>Tode</th><th class="q">Quote</th>${net ? '<th>Ping</th>' : ''}</tr></thead>` + (game.ffa ? [L] : [0, 1].map(t => L.filter(a => a.team === t))).map(q => `<tbody>${q.map(row).join('')}</tbody>`).join('') + '</table>';
+  $('board').innerHTML = `<h2>Punktestand</h2><table><thead><tr><th>Spieler</th><th>Abschüsse</th><th>Assists</th><th>Kopftreffer</th><th>Tode</th><th class="q">Quote</th>${net ? '<th>Ping</th>' : ''}</tr></thead>` + (game.ffa ? [L] : [0, 1].map(t => L.filter(a => a.team === t))).map(q => `<tbody>${q.map(row).join('')}</tbody>`).join('') + `</table><p>${Math.round(1 / Math.max(slow, .002))} Bilder pro Sekunde, Grafik ${['Leicht', 'Mittel', 'Hoch'][view.level]}</p>`;
 }
 
 // ---- Hauptschleife ----
-let slow = 0, frames = 0;
 // Rechnet das Spiel weiter. Als Gastgeber auch dann, wenn die Seite im Hintergrund liegt.
 function advance(dt) {
   net?.tick(); const me = game.player, playing = mode === 'play'; let speed = state === 'pause' && !net ? 0 : 1;
@@ -366,8 +373,8 @@ function loop(now) {
   view.frame(game, mode === 'demo' ? { target: null, shift: innerWidth > 800 ? -6 : 0 } : { target: who, first, team: mode === 'watch' ? -1 : game.player.team, dx: looked[0], dy: looked[1] }, state === 'pause' && !net ? 0 : dt, Math.min(1, acc / TICK)); looked = [0, 0];
   if (state === 'play') hud(dt, who);
   // Bei schwacher Grafik sinkt die Auflösung, bis es flüssig läuft
-  if (dt > 0 && dt < .1 && ++frames > 60) { slow = slow * .97 + dt * .03; if (frames > 200 && slow > 1 / 42 && view.q > .5) { view.q = Math.max(.5, view.q - .15); view.size(); frames = 61; slow = 1 / 60; } } else if (frames <= 60) slow = 1 / 60;
+  if (dt > 0 && dt < .1 && ++frames > 60) { slow = slow * .97 + dt * .03; if (frames > 200 && conf.grafik === 'auto' && view.level === 2 && slow > 1 / 55) { eased = true; setGfx(); frames = 0; } else if (frames > 200 && slow > 1 / 42 && view.q > .5) { view.q = Math.max(.5, view.q - .15); view.size(); frames = 61; slow = 1 / 60; } } else if (frames <= 60) slow = 1 / 60;
 }
 for (const i of ['shop', 'board', 'report']) $(i).hidden = true; $('hasbomb').hidden = true;
 window.kf = { get game() { return game; }, get net() { return net; }, view, begin, show, look, get state() { return state; } }; // zum Testen in der Konsole
-show("menu"); if (!window.claude?.use && invite()) panel(true); addEventListener('hashchange', () => { if (!net && state === 'menu' && !window.claude?.use && invite()) panel(true); }); view.ready.then(() => { window.started = true; silCss(); $('load').hidden = true; requestAnimationFrame(loop); });
+show("menu"); if (!window.claude?.use && invite()) panel(true); addEventListener('hashchange', () => { if (!net && state === 'menu' && !window.claude?.use && invite()) panel(true); }); view.ready.then(() => { setGfx(); window.started = true; silCss(); $('load').hidden = true; requestAnimationFrame(loop); });

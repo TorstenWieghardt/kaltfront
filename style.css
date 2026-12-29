@@ -25,7 +25,7 @@ fieldset label{flex:1;background:#2a2f35;text-align:center;cursor:pointer;positi
 fieldset input{position:absolute;inset:0;opacity:0;cursor:pointer;margin:0;width:100%;height:100%}
 fieldset label:has(:checked){background:var(--snow);color:var(--ink)}
 fieldset label:has(:focus-visible),button:focus-visible,input:focus-visible{outline:3px solid var(--fire);outline-offset:2px}
-.live #opts>:not(#o-aim),.live:not(.touch) #opts,body:not(.touch) #o-aim,.live #watch,body:not(.live) #quit{display:none}
+.live #opts>:not(#o-aim):not(#o-grafik),body:not(.touch) #o-aim,.live #watch,body:not(.live) #quit{display:none}
 #go{display:flex;gap:10px;flex-wrap:wrap}
 #go button{border:0;cursor:pointer;min-height:56px;padding:8px 26px;font-size:22px;font-weight:700;background:var(--front);color:#fff}
 #go #play{flex:1 1 150px;font-size:28px}#go #play:hover{background:#4f9440}
@@ -202,3 +202,4 @@ body:not(.touch) .slot[data-w="9"]{color:#ff7a66!important}
 body:not(.touch) #cash{color:#b9e89c;padding:8px 26px 9px 18px;left:0;background:linear-gradient(270deg,transparent,rgba(17,19,22,.62) 30%)}
 .shopping:not(.touch) #hud>:not(#shop){visibility:hidden}
 body:not(.touch) #act{bottom:30%}body:not(.touch) #act span:not(:empty){background:rgba(17,19,22,.66);padding:4px 14px;border-radius:4px}
+#o-grafik{grid-column:1/-1}#gpu{font-weight:500;color:#979ea6;margin-left:6px}#gpu.warn{color:var(--t)}#board p{margin:8px 0 0;font-size:15px;font-weight:500;color:#b9bfc6}.touch #board p{display:none}

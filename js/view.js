@@ -4,6 +4,7 @@ import { W, D, HOUSES, heightAt, houseAt, indoorWood, rayMap, sees, kindAt } fro
 import { cloud, stir, clearCloud } from './rauch.js';
 import { WEAPONS, C4, KNIFE, PISTOL, SNIPER, SHOTGUN, dirOf } from './sim.js';
 import * as A from './art.js';
+import { Post } from './post.js';
 import { LOW, canvas, tex, photo, loaded } from './mat.js';
 import { buildWorld } from './world.js';
 import { soldier, hands } from './figur.js';
@@ -16,12 +17,13 @@ const WOODY = new Set(['stack', 'big', 'crate', 'logs']), METAL = new Set(['car'
 // Woraus besteht die getroffene Stelle?
 export const matAt = h => { const io = indoorWood(h.x - h.n[0] * .06, h.y, h.z - h.n[2] * .06, Math.abs(h.n[1]) > .5); if (io !== null) return io ? 'wood' : 'stone'; const k = kindAt(h.x - h.n[0] * .06, h.z - h.n[2] * .06); return h.n[1] > .5 && h.y < .15 ? 'snow' : WOODY.has(k) || k === 'tree' || k === 'deck' ? 'wood' : METAL.has(k) ? 'metal' : k === 'snow' || k === 'sacks' ? 'snow' : 'stone'; };
 
+const air = o => { o.layers.set(1); return o; }; // Ebene 1: Rauch, Funken, Schnee und Namen, kommt nach den Eckenschatten
 export class View {
   constructor(cv) {
     const r = this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.27; r.autoClear = false;
     const s = this.scene = new THREE.Scene(), HAZE = new THREE.Color(0xa9b9cf); s.fog = new THREE.FogExp2(HAZE, .0038);
-    this.cam = new THREE.PerspectiveCamera(74, 1, .06, 700); this.cam.rotation.order = 'YXZ';
+    this.cam = new THREE.PerspectiveCamera(74, 1, .06, 700); this.cam.rotation.order = 'YXZ'; this.cam.layers.enable(1);
     this.sunDir = new THREE.Vector3(-.66, .5, .56).normalize();
     const sun = this.sun = new THREE.DirectionalLight(0xffdcb4, 3.7); sun.castShadow = true; sun.shadow.mapSize.setScalar(LOW ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 150 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .04; sun.shadow.radius = 2.2; s.add(sun, sun.target);
@@ -33,12 +35,12 @@ export class View {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` }));
-    this.sky = sky; s.add(sky); s.environmentIntensity = 1;
+    this.sky = sky; s.add(sky); this.level = LOW ? 0 : 1; this.post = null; s.environmentIntensity = 1;
     this.world = buildWorld(s);
     this.ready = loaded().then(() => { const g = new THREE.Scene(), q = sky.clone(), snow = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12, 0, 6.3, 1.62, 1.6), new THREE.MeshBasicMaterial({ color: 0x8d9bb2, side: THREE.BackSide })); q.position.set(0, 0, 0); g.add(q, snow); const pm = new THREE.PMREMGenerator(r); s.environment = this.vs.environment = pm.fromScene(g, 0, .1, 1000).texture; pm.dispose(); this.warmUp(); });
     // Waffe in der Hand bekommt eine eigene Szene, damit sie nie in Wänden steckt
     const v = this.vs = new THREE.Scene(); this.vc = new THREE.PerspectiveCamera(56, 1, .01, 10);
-    this.vsun = new THREE.DirectionalLight(0xffd2a0, 3); v.add(this.vsun); v.environmentIntensity = 1.5; this.vflash = new THREE.PointLight(0xffb050, 0, 4); this.vflash.position.set(.1, 0, -1); v.add(this.vflash);
+    this.vsun = new THREE.DirectionalLight(0xffd2a0, 3); v.add(this.vsun, this.vsun.target); { const S = this.vsun.shadow; S.mapSize.setScalar(2048); Object.assign(S.camera, { left: -.75, right: .75, top: .75, bottom: -.75, near: .1, far: 6 }); S.bias = -.0006; S.normalBias = .004; this.vsun.target.position.set(.1, -.2, -.6); } v.environmentIntensity = 1.5; this.vflash = new THREE.PointLight(0xffb050, 0, 4); this.vflash.position.set(.1, 0, -1); v.add(this.vflash);
     this.arm = new THREE.Group(); v.add(this.arm);
     this.models = WEAPONS.map((_, i) => gun(i)); this.sleeves = []; this.arm.rotation.order = 'YXZ';
     this.bursts = [0, 1, 2].map(() => tex(A.burstTex())); const flash = () => new THREE.SpriteMaterial({ map: this.bursts[0], blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
@@ -49,13 +51,13 @@ export class View {
   }
   // Alles einmal zeichnen, solange der Ladebildschirm steht. Sonst stockt das Bild beim ersten Schuss, bei der ersten Explosion und bei jeder neuen Waffe.
   warmUp() {
-    const s = this.scene, r = this.r, was = [], g = new THREE.Group(), h = new THREE.Group(); s.add(g); this.vs.add(h);
+    const s = this.scene, r = this.r, was = [], arm = [...this.arm.children], g = new THREE.Group(), h = new THREE.Group(); s.add(g); this.vs.add(h);
     WEAPONS.forEach((_, i) => g.add(gun(i))); for (const side of [0, 1]) { const m = soldier(side); g.add(m.root, this.tag('Test', side)); m.helmet.visible = true; h.add(this.sleeves[side] ||= hands(side)); } h.add(...this.models);
-    const c0 = cloud({ x: 38, y: 1.2, z: 26, r: 3.5 }, this.sunDir); g.add(c0); this.bombMark(null, null, true);
+    const c0 = air(cloud({ x: 38, y: 1.2, z: 26, r: 3.5 }, this.sunDir, this.fine())); g.add(c0); this.bombMark(null, null, true);
     for (const t of this.bursts) r.initTexture(t);
     for (const q of [s, this.vs]) q.traverse(o => { was.push([o, o.visible, o.frustumCulled, o.count]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) o.count = 1; });
-    this.cam.position.set(W / 2, 12, D / 2); r.clear(); r.render(s, this.cam); r.clearDepth(); r.render(this.vs, this.vc);
-    for (const [o, v, f, c] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; } s.remove(g); this.keep = c0; /* hält das fertige Rauchprogramm im Speicher, sonst ruckelt der erste Rauch */ this.vs.remove(h); this.icons = this.shots(); h.clear(); r.clear();
+    this.cam.position.set(W / 2, 12, D / 2); this.paint(true);
+    for (const [o, v, f, c] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; } s.remove(g); this.keep = c0; /* hält das fertige Rauchprogramm im Speicher, sonst ruckelt der erste Rauch */ this.vs.remove(h); this.icons = this.shots(); h.clear(); if (arm.length) this.arm.add(...arm); r.setRenderTarget(null); r.clear();
   }
   // Bilder der Waffen für Kaufmenü, Waffenliste und Abschussliste, direkt aus den eigenen Modellen
   shots() {
@@ -66,9 +68,20 @@ export class View {
       return canvas(w, h, g => { const I = g.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = ((h - 1 - y) * w + x) * 4, o = (y * w + x) * 4, A = px[a + 3]; for (let k = 0; k < 3; k++) I.data[o + k] = A ? 255 * Math.min(1, px[a + k] / A) ** (1 / 2.2) : 0; I.data[o + 3] = A; } g.putImageData(I, 0, 0); }).toDataURL();
     }); r.setRenderTarget(null); r.setClearColor(old, oa); t.dispose(); return out;
   }
+  fine() { return [14, 30, 60][this.level]; }
+  // Grafikstufe: 0 leicht, 1 mittel, 2 hoch
+  quality(n) {
+    if (n === this.level) return; this.level = n; const hi = n === 2, S = this.sun.shadow; if (hi) this.post ||= new Post(this.r); else this.post?.free();
+    S.mapSize.setScalar([1024, 2048, 4096][n]); S.map?.dispose(); S.map = null; this.snow.geometry.setDrawRange(0, hi ? 3200 : n ? 1500 : 900); this.q = 1; this.size();
+    this.vsun.castShadow = hi; this.vs.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = hi; }); for (const m of this.clouds.values()) this.scene.remove(m); this.clouds.clear(); if (this.icons) this.warmUp();
+  }
+  paint(gun) {
+    const r = this.r; if (this.level === 2) return this.post.draw(this.scene, this.cam, gun && this.vs, this.vc, this.sun, this.sunDir);
+    r.clear(); r.render(this.scene, this.cam); if (gun) { r.clearDepth(); r.render(this.vs, this.vc); }
+  }
   size() {
-    const w = this.r.domElement.clientWidth || innerWidth, h = this.r.domElement.clientHeight || innerHeight; this.r.setPixelRatio(Math.min(devicePixelRatio, 2) * this.q); this.r.setSize(w, h, false);
-    this.cam.aspect = this.vc.aspect = w / h; this.vc.updateProjectionMatrix(); this.snow.material.uniforms.px.value = h * Math.min(devicePixelRatio, 2) * this.q;
+    const w = this.r.domElement.clientWidth || innerWidth, h = this.r.domElement.clientHeight || innerHeight; this.r.setPixelRatio(Math.min(devicePixelRatio, this.level || LOW ? 2 : 1) * this.q); this.r.setSize(w, h, false); if (this.level === 2) this.post.size(this.r.domElement.width, this.r.domElement.height);
+    this.cam.aspect = this.vc.aspect = w / h; this.vc.updateProjectionMatrix(); this.snow.material.uniforms.px.value = this.r.domElement.height;
   }
 
   // ---- Effekte ----
@@ -77,21 +90,21 @@ export class View {
     this.P = { p: new Float32Array(N * 3), c: new Float32Array(N * 4), s: new Float32Array(N), v: new Float32Array(N * 3), l: new Float32Array(N), m: new Float32Array(N).fill(1), g: new Float32Array(N), gr: new Float32Array(N), a: new Float32Array(N), i: 0 };
     g.setAttribute('position', new THREE.BufferAttribute(this.P.p, 3)); g.setAttribute('col', new THREE.BufferAttribute(this.P.c, 4)); g.setAttribute('sz', new THREE.BufferAttribute(this.P.s, 1));
     const vs = 'attribute vec4 col; attribute float sz; varying vec4 c; varying float so; varying float ro; uniform float px; void main(){ c = col; ro = float(gl_VertexID) * 2.4; so = step(.14, sz); vec4 m = modelViewMatrix * vec4(position,1.); gl_Position = projectionMatrix * m; gl_PointSize = sz * px / max(.1,-m.z); }';
-    this.pts = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: { value: 700 }, map: { value: this.puff } }, vertexShader: vs, fragmentShader: `uniform sampler2D map; varying vec4 c; varying float so; varying float ro; void main(){ vec2 q = gl_PointCoord - .5; float d = length(q); if (d > .5) discard; q = mat2(cos(ro), sin(ro), -sin(ro), cos(ro)) * q; vec4 t = texture2D(map, q + .5); gl_FragColor = vec4(c.rgb * mix(1., t.r * .5 + .5, so), c.a * mix(smoothstep(.5, .3, d), t.a, so));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); this.pts.frustumCulled = false; this.pts.renderOrder = 3; s.add(this.pts);
+    this.pts = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: { value: 700 }, map: { value: this.puff } }, vertexShader: vs, fragmentShader: `uniform sampler2D map; varying vec4 c; varying float so; varying float ro; void main(){ vec2 q = gl_PointCoord - .5; float d = length(q); if (d > .5) discard; q = mat2(cos(ro), sin(ro), -sin(ro), cos(ro)) * q; vec4 t = texture2D(map, q + .5); gl_FragColor = vec4(c.rgb * mix(1., t.r * .5 + .5, so), c.a * mix(smoothstep(.5, .3, d), t.a, so));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` })); this.pts.frustumCulled = false; this.pts.renderOrder = 3; s.add(air(this.pts));
     // Schneefall: Würfel um die Kamera, läuft endlos um
-    const n = 1500, f = new Float32Array(n * 3).map(() => Math.random() * 40), sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(f, 3));
-    this.snow = new THREE.Points(sg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: { value: 700 }, t: { value: 0 }, cam: { value: new THREE.Vector3() } }, vertexShader: `uniform float px,t; uniform vec3 cam; varying float a; void main(){ vec3 q = position + vec3(t*.7+sin(t*.6+position.y)*.5, -t*1.5, t*.35); q = mod(q - cam, 40.) - 20.; vec3 w = q + cam; a = smoothstep(20.,12.,length(q))*smoothstep(.5,1.6,length(q)); if (w.y < 5.3 && (${HOUSES.map(h => `w.x > ${h.x}. && w.x < ${h.x + h.w}. && w.z > ${h.z}. && w.z < ${h.z + h.d}.`).join(' || ')})) a = 0.; vec4 m = viewMatrix * vec4(q + cam,1.); gl_Position = projectionMatrix * m; gl_PointSize = clamp(.03*px/max(.1,-m.z),1.5,14.); }`, fragmentShader: 'varying float a; void main(){ gl_FragColor = vec4(1.,1.,1.,a*.85*smoothstep(.5,.2,length(gl_PointCoord-.5))); }' })); this.snow.frustumCulled = false; s.add(this.snow);
+    const n = 3200, f = new Float32Array(n * 3).map(() => Math.random() * 40), sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(f, 3));
+    this.snow = new THREE.Points(sg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: { value: 700 }, t: { value: 0 }, cam: { value: new THREE.Vector3() } }, vertexShader: `uniform float px,t; uniform vec3 cam; varying float a; void main(){ vec3 q = position + vec3(t*.7+sin(t*.6+position.y)*.5, -t*1.5, t*.35); q = mod(q - cam, 40.) - 20.; vec3 w = q + cam; a = smoothstep(20.,12.,length(q))*smoothstep(.5,1.6,length(q)); if (w.y < 5.3 && (${HOUSES.map(h => `w.x > ${h.x}. && w.x < ${h.x + h.w}. && w.z > ${h.z}. && w.z < ${h.z + h.d}.`).join(' || ')})) a = 0.; vec4 m = viewMatrix * vec4(q + cam,1.); gl_Position = projectionMatrix * m; gl_PointSize = clamp(.03*px/max(.1,-m.z),1.5,14.); }`, fragmentShader: 'varying float a; void main(){ gl_FragColor = vec4(1.,1.,1.,a*.85*smoothstep(.5,.2,length(gl_PointCoord-.5))); }' })); this.snow.frustumCulled = false; this.snow.geometry.setDrawRange(0, 1500); s.add(air(this.snow));
     const decal = (t, color, count, o) => { const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex(t), color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, opacity: o }), count); m.count = 0; m.k = 0; m.max = count; m.frustumCulled = false; s.add(m); return m; };
     this.holes = decal(A.holeTex(), 0xffffff, 160, 1); this.blood = decal(A.splatTex(), 0x300204, 140, .92); this.scorch = decal(A.scorchTex(), 0xffffff, 24, .9);
-    this.tracers = Array.from({ length: 30 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffd08a, transparent: true, opacity: .7, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; s.add(m); return m; }); this.ti = 0;
-    this.flashes = Array.from({ length: 10 }, () => { const m = new THREE.Sprite(this.newFlash()); m.visible = false; s.add(m); return m; }); this.fi = 0;
+    this.tracers = Array.from({ length: 30 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffd08a, transparent: true, opacity: .7, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; s.add(air(m)); return m; }); this.ti = 0;
+    this.flashes = Array.from({ length: 10 }, () => { const m = new THREE.Sprite(this.newFlash()); m.visible = false; s.add(air(m)); return m; }); this.fi = 0;
     // Patronenhülsen fliegen, springen und bleiben eine Weile liegen
     const cm = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .9, roughness: .3 }); this.cases = Array.from({ length: LOW ? 14 : 36 }, () => { const m = new THREE.Mesh(casing(), cm); m.visible = false; m.v = [0, 0, 0]; s.add(m); return m; }); this.ci = 0; this.onCase = null; this.late = [];
     this.clouds = new Map(); this.nadeM = new Map(); this.itemM = new Map();
     const put = (g, w, h, d, x, y, z, c, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: c, roughness: .7, ...o })); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); }; this.bomb = new THREE.Group(); s.add(this.bomb);
     put(this.bomb, .5, .13, .34, 0, .065, 0, 0x2b2a24); for (const z of [-.1, 0, .1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.042, .042, .3, 18), new THREE.MeshStandardMaterial({ color: 0x8e6a45, roughness: .8 })); m.rotation.z = Math.PI / 2; m.position.set(-.06, .17, z); m.castShadow = true; this.bomb.add(m); }
     for (const x of [-.16, .04]) put(this.bomb, .03, .1, .33, x, .175, 0, 0x16171a); put(this.bomb, .12, .07, .2, .17, .165, 0, 0x1b1d22, { roughness: .4 }); put(this.bomb, .07, .004, .1, .17, .202, -.03, 0x3a0a06, { emissive: 0xff2a10, emissiveIntensity: .8 }); for (const [z, c] of [[-.06, 0xb02018], [.02, 0x2456b0], [.07, 0xc8a020]]) put(this.bomb, .14, .008, .008, .07, .218, z, c);
-    this.lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(A.flakeTex()), color: 0xff2a1a, blending: THREE.AdditiveBlending, depthWrite: false })); this.lamp.position.set(.18, .24, .06); this.bomb.add(this.lamp);
+    this.lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(A.flakeTex()), color: 0xff2a1a, blending: THREE.AdditiveBlending, depthWrite: false })); this.lamp.position.set(.18, .24, .06); this.bomb.add(air(this.lamp));
   }
   part(x, y, z, vx, vy, vz, col, size, life, grav = 0, grow = 0, alpha = 1) {
     const P = this.P, i = P.i = (P.i + 1) % this.N; P.p.set([x, y, z], i * 3); P.v.set([vx, vy, vz], i * 3); P.c.set([col[0], col[1], col[2], alpha], i * 4); P.s[i] = size; P.l[i] = P.m[i] = life; P.g[i] = grav; P.gr[i] = grow; P.a[i] = alpha;
@@ -168,15 +181,14 @@ export class View {
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 2); const k = this.shake * this.shake * .05; c.rotation.x += (Math.random() - .5) * k; c.rotation.z += (Math.random() - .5) * k; }
     if (Math.abs(fov - c.fov) > .01 || c.aspect !== this.la) { c.fov = fov; this.la = c.aspect; c.updateProjectionMatrix(); }
     // Schatten folgen der Kamera
-    const f = o.first || o.target ? dirOf(c.rotation.y, 0) : { x: 0, z: 0 }, base = o.first || o.target ? c.position : { x: W / 2, z: D / 2 }, ext = o.first || o.target ? 30 : 46, g = v => Math.round(v * 4) / 4;
+    const f = o.first || o.target ? dirOf(c.rotation.y, 0) : { x: 0, z: 0 }, base = o.first || o.target ? c.position : { x: W / 2, z: D / 2 }, ext = o.first || o.target ? this.level === 2 ? 38 : 30 : 46, g = v => Math.round(v * 4) / 4;
     this.sun.target.position.set(g(base.x + f.x * 16), 0, g(base.z + f.z * 16)); this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 75);
     const sc = this.sun.shadow.camera; if (sc.right !== ext) { sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix(); }
     this.sky.position.copy(c.position);
     this.fx(game, dt, al); this.bombMark(game, o);
     this.snow.material.uniforms.t.value = this.t; this.snow.material.uniforms.cam.value.copy(c.position); this.pts.material.uniforms.px.value = this.r.domElement.height / (2 * Math.tan(c.fov * Math.PI / 360));
     if (this.clouds.size) { c.updateMatrixWorld(); for (const n of game.smokes) { const m = this.clouds.get(n.id); if (m) stir(m, n, game.time, c, this.t); } }
-    this.r.clear(); this.r.render(s, c);
-    if (me && me.hp > 0 && !(WEAPONS[me.w].scope && me.zoom > .6)) { this.hand(me, o, dt); this.r.clearDepth(); this.r.render(this.vs, this.vc); }
+    const gun = me && me.hp > 0 && !(WEAPONS[me.w].scope && me.zoom > .6); if (gun) this.hand(me, o, dt); this.paint(gun);
   }
   actor(game, a, i, me, dt, al, o) {
     const side = game.side(a); let v = this.actors[i];
@@ -203,7 +215,7 @@ export class View {
     if (v.fl > 0) { v.fl = Math.max(0, v.fl - dt * 4.5); const k = v.fl * v.fl; m.chest.rotation.x += k * (v.fh ? .12 : .22); m.chest.rotation.y += k * .3 * v.fs; m.head.rotation.x += k * (v.fh ? .7 : .2); m.head.rotation.z = k * .3 * v.fs; } else m.head.rotation.z = 0;
     if (o.team === a.team) { const d = this.cam.position.distanceTo(r.position); v.tag.visible = d > 2.8; v.tag.position.set(x, y + a.tall + .45, z); const k = Math.max(.9, d * .055); v.tag.scale.set(k * 1.6, k * .4, 1); }
   }
-  tag(name, side) { const c = canvas(256, 64, g => { g.font = '700 34px "Barlow Condensed", Arial Narrow, sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(14,22,40,.85)'; g.strokeText(name, 128, 34); g.fillStyle = side ? '#a9d6ff' : '#ffc490'; g.fillText(name, 128, 34); g.beginPath(); g.moveTo(118, 46); g.lineTo(138, 46); g.lineTo(128, 60); g.stroke(); g.fill(); }); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false, opacity: .85 })); s.renderOrder = 5; return s; }
+  tag(name, side) { const c = canvas(256, 64, g => { g.font = '700 34px "Barlow Condensed", Arial Narrow, sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(14,22,40,.85)'; g.strokeText(name, 128, 34); g.fillStyle = side ? '#a9d6ff' : '#ffc490'; g.fillText(name, 128, 34); g.beginPath(); g.moveTo(118, 46); g.lineTo(138, 46); g.lineTo(128, 60); g.stroke(); g.fill(); }); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false, opacity: .85 })); s.renderOrder = 5; return air(s); }
   sync(map, list, make, upd) { const seen = new Set(); for (const o of list) { seen.add(o.id); let m = map.get(o.id); if (!m) { m = make(o); map.set(o.id, m); this.scene.add(m); } upd(m, o); } for (const [k, m] of map) if (!seen.has(k)) { this.scene.remove(m); if (map === this.clouds) clearCloud(m); map.delete(k); } }
   fx(game, dt, al) {
     const P = this.P;
@@ -220,12 +232,12 @@ export class View {
     this.light.intensity *= Math.exp(-dt * 22); this.vflash.intensity *= Math.exp(-dt * 30);
     this.sync(this.nadeM, game.nades, n => gun(n.k), (m, n) => { m.position.set(lerp(n.px, n.x, al), lerp(n.py, n.y, al), lerp(n.pz, n.z, al)); m.rotation.x += n.vx * dt * 3; m.rotation.z += n.vz * dt * 3; });
     this.sync(this.itemM, game.items, n => { const g = gun(n.w); g.rotation.set(0, n.id * 6, Math.PI / 2); return g; }, (m, n) => { const q = m.position, k = q.lengthSq() ? Math.min(1, dt * 22) : 1; q.set(lerp(q.x, n.x, k), lerp(q.y, n.y + .05, k), lerp(q.z, n.z, k)); });
-    this.sync(this.clouds, game.smokes, n => cloud(n, this.sunDir), (g, n) => { g.used = true; });
+    this.sync(this.clouds, game.smokes, n => air(cloud(n, this.sunDir, this.fine())), (g, n) => { g.used = true; });
     const b = game.bomb; this.bomb.visible = !!b && ['dropped', 'planted', 'defused'].includes(b.state); if (this.bomb.visible) { const q = this.bomb.position, far = Math.hypot(q.x - b.x, q.z - b.z) > 4 || b.state !== 'dropped', k = far ? 1 : Math.min(1, dt * 22); q.set(lerp(q.x, b.x, k), lerp(q.y, b.y, k), lerp(q.z, b.z, k)); const on = b.state === 'planted' && (this.t * (b.t > 10 ? 1 : b.t > 5 ? 2 : 4)) % 1 < .3 || b.state === 'dropped'; this.lamp.scale.setScalar(on ? .9 : .001); }
   }
   // Zeichen für die Bombe: über dem Träger und über der liegenden Bombe. Terroristen sehen es durch Wände, Antiterror nur mit freier Sicht.
   bombMark(game, o, make) {
-    const S = this.mark ||= (() => { const c = canvas(128, 128, () => { }), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false })); s.renderOrder = 6; s.ctx = c.getContext('2d'); this.scene.add(s); return s; })(); if (make) return;
+    const S = this.mark ||= (() => { const c = canvas(128, 128, () => { }), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false })); s.renderOrder = 6; air(s); s.ctx = c.getContext('2d'); this.scene.add(s); return s; })(); if (make) return;
     const b = game.bomb, t = o.target, c = this.cam.position; S.visible = false; if (!b || !t) return;
     const T = !game.side(t), who = b.state === 'carried' && game.actors.find(a => a.bomb && a.hp > 0), v = who && this.actors[who.id]; let p = null;
     if (who) { if ((T || o.team == null) && who !== t && v?.m.root.visible) { const r = v.m.root.position; p = { x: r.x, y: r.y + who.tall + .55, z: r.z }; } }
@@ -276,7 +288,7 @@ export class View {
     if (this.vmFlash.visible) { this.vmFlash.position.set(0, a.w === 1 ? .052 : .055, U.muzzle - .03).applyEuler(g.rotation).add(g.position); this.vmFlash.scale.setScalar(this.vmFlash.big); }
     // Heißer Lauf raucht nach
     if (this.warm > .35 && since > .12 && since < 1.6 && Math.random() < dt * 14) { const d = dirOf(a.yaw, a.pitch), c = this.cam.position; this.part(c.x + d.x * .85 + Math.cos(a.yaw) * .13, c.y + d.y * .85 - .09, c.z + d.z * .85 - Math.sin(a.yaw) * .13, 0, .35, 0, [.6, .62, .66], .03, 1, -.1, .12, .16); }
-    this.vsun.position.copy(this.sunDir).applyQuaternion(this.cam.quaternion.clone().invert());
+    this.vsun.position.copy(this.sunDir).applyQuaternion(this.cam.quaternion.clone().invert()).multiplyScalar(3).add(this.vsun.target.position);
   }
 }
 function s_remove(scene, root) { scene.remove(root); if (root.tag) scene.remove(root.tag); }
