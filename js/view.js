@@ -34,7 +34,7 @@ export class View {
       }` }));
     this.sky = sky; s.add(sky); s.environmentIntensity = 1;
     this.world = buildWorld(s);
-    this.ready = loaded().then(() => { const g = new THREE.Scene(), q = sky.clone(), snow = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12, 0, 6.3, 1.62, 1.6), new THREE.MeshBasicMaterial({ color: 0x8d9bb2, side: THREE.BackSide })); q.position.set(0, 0, 0); g.add(q, snow); const pm = new THREE.PMREMGenerator(r); s.environment = this.vs.environment = pm.fromScene(g, 0, .1, 1000).texture; pm.dispose(); });
+    this.ready = loaded().then(() => { const g = new THREE.Scene(), q = sky.clone(), snow = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12, 0, 6.3, 1.62, 1.6), new THREE.MeshBasicMaterial({ color: 0x8d9bb2, side: THREE.BackSide })); q.position.set(0, 0, 0); g.add(q, snow); const pm = new THREE.PMREMGenerator(r); s.environment = this.vs.environment = pm.fromScene(g, 0, .1, 1000).texture; pm.dispose(); this.warmUp(); });
     // Waffe in der Hand bekommt eine eigene Szene, damit sie nie in Wänden steckt
     const v = this.vs = new THREE.Scene(); this.vc = new THREE.PerspectiveCamera(56, 1, .01, 10);
     this.vsun = new THREE.DirectionalLight(0xffd2a0, 3); v.add(this.vsun); v.environmentIntensity = 1.5; this.vflash = new THREE.PointLight(0xffb050, 0, 4); this.vflash.position.set(.1, 0, -1); v.add(this.vflash);
@@ -45,6 +45,16 @@ export class View {
     this.light = new THREE.PointLight(0xffa040, 0, 14); s.add(this.light);
     this.puff = tex(A.puffTex()); this.initFx(); this.actors = []; this.rec = { z: 0, x: 0, y: 0, r: 0, vz: 0, vx: 0, vy: 0, vr: 0 }; this.jolt = 0; this.warm = 0; this.bob = 0; this.sway = [0, 0]; this.fov = 74; this.shake = 0; this.t = 0; this.q = 1;
     this.size();
+  }
+  // Alles einmal zeichnen, solange der Ladebildschirm steht. Sonst stockt das Bild beim ersten Schuss, bei der ersten Explosion und bei jeder neuen Waffe.
+  warmUp() {
+    const s = this.scene, r = this.r, was = [], g = new THREE.Group(), h = new THREE.Group(); s.add(g); this.vs.add(h);
+    WEAPONS.forEach((_, i) => g.add(gun(i))); for (const side of [0, 1]) { const m = soldier(side); g.add(m.root, this.tag('Test', side)); m.helmet.visible = true; h.add(this.sleeves[side] ||= hands(side)); } h.add(...this.models);
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puff, color: 0xaeb4bd, transparent: true, depthWrite: false })); g.add(puff); this.bombMark(null, null, true);
+    for (const t of this.bursts) r.initTexture(t);
+    for (const q of [s, this.vs]) q.traverse(o => { was.push([o, o.visible, o.frustumCulled, o.count]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) o.count = 1; });
+    this.cam.position.set(W / 2, 12, D / 2); r.clear(); r.render(s, this.cam); r.clearDepth(); r.render(this.vs, this.vc);
+    for (const [o, v, f, c] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; } s.remove(g); this.vs.remove(h); h.clear(); r.clear();
   }
   size() {
     const w = this.r.domElement.clientWidth || innerWidth, h = this.r.domElement.clientHeight || innerHeight; this.r.setPixelRatio(Math.min(devicePixelRatio, 2) * this.q); this.r.setSize(w, h, false);
@@ -162,7 +172,7 @@ export class View {
     if (!v || v.side !== side || v.name !== a.name) { if (v) s_remove(this.scene, v.m.root); v = this.actors[i] = { m: soldier(side), side, a, fl: 0, name: a.name, ph: 0, w: -1, fall: 0, pool: 0, guns: {} }; this.scene.add(v.m.root); v.tag = this.tag(a.name, side); this.scene.add(v.tag); v.m.root.tag = v.tag; }
     const m = v.m, r = m.root, x = lerp(a.px, a.x, al), y = lerp(a.py, a.y, al) + (a.stepOff || 0), z = lerp(a.pz, a.z, al);
     v.a = a; r.visible = a !== me && !a.off; v.tag.visible = false; if (!r.visible) { v.fall = 0; return; }
-    r.position.set(x, y, z); m.helmet.visible = !!a.helmet;
+    r.position.set(x, y, z); m.helmet.visible = !!a.helmet; const near = this.cam.position.distanceToSquared(r.position) < 900; if (v.near !== near) { v.near = near; r.traverse(q => { if (q.castShadow || q.userData.sh) { q.userData.sh = true; q.castShadow = near; } }); } // ferne Figuren ohne Schatten
     if (v.w !== a.w) { v.w = a.w; m.hold.clear(); m.hold.add(v.guns[a.w] ||= gun(a.w)); }
     if (a.hp <= 0) {
       v.fall = Math.min(1, v.fall + dt * 2.6); const k = v.fall ** 2, rel = (a.fallDir || 0) - a.yaw;
@@ -199,12 +209,12 @@ export class View {
     this.light.intensity *= Math.exp(-dt * 22); this.vflash.intensity *= Math.exp(-dt * 30);
     this.sync(this.nadeM, game.nades, n => gun(n.k), (m, n) => { m.position.set(lerp(n.px, n.x, al), lerp(n.py, n.y, al), lerp(n.pz, n.z, al)); m.rotation.x += n.vx * dt * 3; m.rotation.z += n.vz * dt * 3; });
     this.sync(this.itemM, game.items, n => { const g = gun(n.w); g.rotation.set(0, n.id * 6, Math.PI / 2); return g; }, (m, n) => { const q = m.position, k = q.lengthSq() ? Math.min(1, dt * 22) : 1; q.set(lerp(q.x, n.x, k), lerp(q.y, n.y + .05, k), lerp(q.z, n.z, k)); });
-    this.sync(this.clouds, game.smokes, () => { const g = new THREE.Group(); for (let i = 0; i < 26; i++) { const a = i * 2.4, r = Math.sqrt((i + .5) / 26) * 2.5, q = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puff, color: i % 3 ? 0xaeb4bd : 0x8f97a3, transparent: true, depthWrite: false, rotation: i })); q.position.set(Math.cos(a) * r, ((i * 7) % 5) * .62 - .8, Math.sin(a) * r); g.add(q); } return g; }, (g, n) => { const k = Math.min(1, (14 - n.t) * 1.6), f = Math.min(1, n.t / 2); g.position.set(n.x, n.y, n.z); g.scale.setScalar(.25 + k * .75); g.children.forEach((q, i) => { q.scale.setScalar((3.6 + (i % 4) * .5) * (.25 + k * .75)); q.material.opacity = f; q.material.rotation += dt * (i % 2 ? .1 : -.1); }); });
+    this.sync(this.clouds, game.smokes, () => { const g = new THREE.Group(); for (let i = 0; i < 17; i++) { const a = i * 2.4, r = Math.sqrt((i + .5) / 17) * 2.5, q = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puff, color: i % 3 ? 0xaeb4bd : 0x8f97a3, transparent: true, depthWrite: false, rotation: i })); q.position.set(Math.cos(a) * r, ((i * 7) % 5) * .62 - .8, Math.sin(a) * r); g.add(q); } return g; }, (g, n) => { const k = Math.min(1, (14 - n.t) * 1.6), f = Math.min(1, n.t / 2); g.position.set(n.x, n.y, n.z); g.scale.setScalar(.25 + k * .75); g.children.forEach((q, i) => { q.scale.setScalar((4.1 + (i % 4) * .5) * (.25 + k * .75)); q.material.opacity = f; q.material.rotation += dt * (i % 2 ? .1 : -.1); }); });
     const b = game.bomb; this.bomb.visible = !!b && ['dropped', 'planted', 'defused'].includes(b.state); if (this.bomb.visible) { const q = this.bomb.position, far = Math.hypot(q.x - b.x, q.z - b.z) > 4 || b.state !== 'dropped', k = far ? 1 : Math.min(1, dt * 22); q.set(lerp(q.x, b.x, k), lerp(q.y, b.y, k), lerp(q.z, b.z, k)); const on = b.state === 'planted' && (this.t * (b.t > 10 ? 1 : b.t > 5 ? 2 : 4)) % 1 < .3 || b.state === 'dropped'; this.lamp.scale.setScalar(on ? .9 : .001); }
   }
   // Zeichen für die Bombe: über dem Träger und über der liegenden Bombe. Terroristen sehen es durch Wände, Antiterror nur mit freier Sicht.
-  bombMark(game, o) {
-    const S = this.mark ||= (() => { const c = canvas(128, 128, () => { }), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false })); s.renderOrder = 6; s.ctx = c.getContext('2d'); this.scene.add(s); return s; })();
+  bombMark(game, o, make) {
+    const S = this.mark ||= (() => { const c = canvas(128, 128, () => { }), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false })); s.renderOrder = 6; s.ctx = c.getContext('2d'); this.scene.add(s); return s; })(); if (make) return;
     const b = game.bomb, t = o.target, c = this.cam.position; S.visible = false; if (!b || !t) return;
     const T = !game.side(t), who = b.state === 'carried' && game.actors.find(a => a.bomb && a.hp > 0), v = who && this.actors[who.id]; let p = null;
     if (who) { if ((T || o.team == null) && who !== t && v?.m.root.visible) { const r = v.m.root.position; p = { x: r.x, y: r.y + who.tall + .55, z: r.z }; } }
