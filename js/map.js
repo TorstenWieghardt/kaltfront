@@ -2,10 +2,10 @@
 // Ohne DOM und ohne Grafik, damit später auch ein Server damit rechnen kann.
 export const W = 76, D = 52;
 export const NAME = 'Eisbach';
-// Höhe je Bauteil. Wie ein Bauteil aussieht, steht nur in view.js.
+// Höhe je Bauteil: 1 m geht mit einem Sprung, 1,5 m (big, car) nur mit Duckjump. Wie ein Bauteil aussieht, steht nur in view.js.
 export const KINDS = {
   house: 5, church: 8, tower: 15, border: 4, stone: 3, tree: 6,
-  crate: 1, logs: 1, sacks: 1, snow: 1, well: 1.2, car: 1.5, van: 2.3, stack: 2,
+  crate: 1, big: 1.5, logs: 1, sacks: 1, snow: 1, well: 1.2, car: 1.5, van: 2.3, stack: 2,
   s1: .4, s2: .8, s3: 1.2, deck: 1.6,
 };
 // [x, z, Breite, Tiefe, Bauteil, Variante]
@@ -18,17 +18,17 @@ export const rects = [
   [39, 22, 12, 3, 'house', 2], [39, 30, 12, 5, 'house', 1], [56, 30, 8, 5, 'house', 0], [71, 29, 4, 14, 'house', 2], [63, 43, 12, 8, 'house', 3], [38, 48, 25, 3, 'house', 0],
   [9, 29, 12, 12, 'house', 3], [25, 29, 8, 12, 'house', 0], [34, 40, 6, 1, 'stone'], [1, 47, 18, 4, 'house', 1], [19, 47, 19, 4, 'house', 2],
   // Hohlweg
-  [11, 9, 3, 1, 'logs'], [17, 3, 4, 2, 'car', 0], [22, 9, 2, 1, 'crate'], [28, 3, 2, 2, 'stack'], [24, 13, 2, 1, 'sacks'],
+  [11, 9, 3, 1, 'logs'], [17, 3, 4, 2, 'car', 0], [22, 9, 2, 1, 'crate'], [28, 3, 2, 1, 'stack'], [28, 4, 2, 1, 'big'], [24, 13, 2, 1, 'sacks'],
   // Kirchhof (B) und Zugang
-  [35, 7, 12, 1, 's1'], [40, 10, 2, 4, 'van', 0], [36, 14, 2, 2, 'crate'], [44, 10, 3, 1, 'logs'], [48, 14, 2, 2, 'stack'], [49, 7, 1, 1, 'tree'], [33, 10, 1, 1, 'snow'],
+  [35, 7, 12, 1, 's1'], [40, 10, 2, 4, 'van', 0], [36, 14, 2, 2, 'crate'], [44, 10, 3, 1, 'logs'], [48, 14, 1, 2, 'big'], [49, 14, 1, 2, 'stack'], [49, 7, 1, 1, 'tree'], [33, 10, 1, 1, 'snow'],
   [57, 8, 5, 2, 'van', 1], [53, 12, 1, 1, 'crate'], [66, 9, 1, 1, 'tree'],
   // Hauptgasse und Brunnen
   [13, 22, 4, 2, 'car', 1], [21, 27, 3, 1, 'logs'], [28, 22, 2, 1, 'crate'], [33, 25, 3, 3, 'well'],
   [44, 25, 5, 2, 'van', 0], [55, 28, 2, 1, 'crate'], [59, 24, 1, 3, 'sacks'],
   // Durchgang, Gasse am Bach
-  [33, 35, 2, 2, 'crate'], [37, 31, 2, 1, 'snow'], [21, 34, 2, 1, 'logs'], [10, 45, 4, 2, 'car', 2], [18, 41, 2, 2, 'stack'], [27, 45, 2, 2, 'crate'], [33, 43, 1, 2, 'snow'],
+  [33, 35, 2, 2, 'crate'], [37, 31, 2, 1, 'snow'], [21, 34, 2, 1, 'logs'], [10, 45, 4, 2, 'car', 2], [18, 41, 2, 1, 'stack'], [18, 42, 2, 1, 'big'], [27, 45, 2, 2, 'crate'], [33, 43, 1, 2, 'snow'],
   // Marktplatz (A) mit Terrasse
-  [50, 39, 3, 3, 'well', 1], [44, 37, 2, 2, 'crate'], [46, 37, 1, 1, 'stack'], [57, 36, 2, 4, 'van', 1], [42, 44, 1, 3, 'sacks'], [61, 36, 2, 2, 'stack'],
+  [50, 39, 3, 3, 'well', 1], [44, 37, 2, 2, 'crate'], [46, 37, 1, 1, 'stack'], [57, 36, 2, 4, 'van', 1], [42, 44, 1, 3, 'sacks'], [61, 36, 2, 1, 'stack'], [61, 37, 2, 1, 'big'],
   [54, 44, 1, 4, 's1'], [55, 44, 1, 4, 's2'], [56, 44, 1, 4, 's3'], [57, 44, 6, 4, 'deck'], [48, 46, 2, 1, 'crate'], [54, 35, 1, 1, 'tree', 1],
   // Startbereiche
   [2, 12, 1, 1, 'tree'], [1, 18, 1, 3, 'logs'], [7, 38, 2, 2, 'crate'], [2, 41, 1, 1, 'tree'], [66, 15, 5, 2, 'van', 0], [73, 27, 1, 1, 'tree'], [64, 21, 1, 2, 'sacks'],
@@ -57,6 +57,9 @@ export const H = new Float32Array(W * D), SOLID = new Uint8Array(W * D);
 for (const [x, z, w, d, k] of rects)
   for (let j = z; j < z + d; j++) for (let i = x; i < x + w; i++) { H[j * W + i] = Math.max(H[j * W + i], KINDS[k]); if (k === 'border') SOLID[j * W + i] = 1; }
 
+// Was steht dort? Für Klang und Splitter bei Einschlägen
+const KIND = Array(W * D); for (const [x, z, w, d, k] of rects) for (let j = z; j < z + d; j++) for (let i = x; i < x + w; i++) KIND[j * W + i] = k;
+export const kindAt = (x, z) => KIND[Math.floor(z) * W + Math.floor(x)] || '';
 export const heightAt = (x, z) => {
   const i = Math.floor(x), j = Math.floor(z);
   return i < 0 || j < 0 || i >= W || j >= D ? 99 : H[j * W + i];

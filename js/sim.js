@@ -3,8 +3,8 @@
 import { W, D, footHeight, heightAt, rayMap, sees, findPath, siteAt, zoneOf, SITES, SPAWN, ROUTES, HOLD, ROAM } from './map.js';
 
 export const TICK = 1 / 64;
-const R = .34, STAND = 1.8, DUCK = 1.3, GRAV = 20, JUMP = 6.7, STEP = .45;
-export const TO_WIN = 7, HALF = 6, ROUND_TIME = 105, FREEZE = 8, BUY_TIME = 20, FUSE = 35, PLANT = 3, DEFUSE = 6, DM_KILLS = 40, FFA_KILLS = 25, MAX_MONEY = 10000;
+const R = .34, STAND = 1.8, DUCK = 1.3, GRAV = 20, JUMP = 6.7, STEP = .45, TUCK = .5; // TUCK: so weit zieht Ducken im Sprung die Füße hoch (Duckjump)
+export const TO_WIN = 7, HALF = 6, ROUND_TIME = 105, FREEZE = 15, BUY_TIME = 30, FUSE = 35, PLANT = 3, DEFUSE = 6, DM_KILLS = 40, FFA_KILLS = 25, MAX_MONEY = 10000;
 export const SIDES = ['Terroristen', 'Antiterror'];
 
 // spread/move/air in Radiant, kick in Grad pro Schuss (hoch, seitlich)
@@ -70,7 +70,7 @@ export class Game {
   }
   reset(a, x, z, yaw) {
     Object.assign(a, {
-      off: false, x, z, y: footHeight(x, z, R), vx: 0, vy: 0, vz: 0, px: x, pz: z, hp: 100, ground: true, eye: 1.62, tall: STAND, stepOff: 0, speed: 0,
+      off: false, x, z, y: footHeight(x, z, R), vx: 0, vy: 0, vz: 0, px: x, pz: z, hp: 100, ground: true, eye: 1.62, tall: STAND, stepOff: 0, speed: 0, tuck: false,
       yaw, pitch: 0, punchP: 0, punchY: 0, shotN: 0, lastShot: -9, trigger: 1, next: 0, reloading: 0, equip: 0, zoom: 0, foot: 0, seenBy: -9, blind: 0, blindMax: 1,
       bomb: false, prog: 0, busy: false, throwing: 0, w: a.prim || PISTOL, spawnT: this.time,
       ammo: WEAPONS.map(w => ({ mag: w.mag, res: w.res })),
@@ -96,6 +96,7 @@ export class Game {
   }
 
   // ---- Geld und Kauf ----
+  buyLeft() { return this.free ? 0 : Math.max(0, Math.ceil(this.phase === 'freeze' ? this.clock + BUY_TIME : this.phase === 'live' ? BUY_TIME - this.time + this.liveT : 0)); }
   canBuy(a) { return this.free || a.hp > 0 && (this.phase === 'freeze' || this.phase === 'live' && this.time - this.liveT < BUY_TIME && Math.abs(a.x - SPAWN[this.side(a)].p[0][0]) < 9); }
   buy(a, id) {
     const free = this.free, p = free ? 0 : priceOf(id);
@@ -253,7 +254,7 @@ export class Game {
     const c = a.cmd, frozen = this.phase === 'freeze' || a.busy;
     a.yaw = c.yaw; a.pitch = c.pitch;
     const wantDuck = c.duck && !frozen;
-    const eye = wantDuck ? 1.12 : 1.62; a.eye += (eye - a.eye) * Math.min(1, dt * 14); a.tall = a.eye + .18;
+    this.tuck(a, wantDuck); const eye = wantDuck || a.tuck ? 1.12 : 1.62; a.eye += (eye - a.eye) * Math.min(1, dt * 14); a.tall = a.eye + .18;
     a.stepOff *= Math.exp(-14 * dt);
     let f = frozen ? 0 : c.f, s = frozen ? 0 : c.s; const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; }
     let max = WEAPONS[a.w].speed; if (a.zoom) max *= .5; if (wantDuck) max *= .4; else if (c.walk) max *= .5;
@@ -275,10 +276,16 @@ export class Game {
     }
     if (!a.ground) {
       a.vy -= GRAV * dt; a.y += a.vy * dt;
-      if (a.vy <= 0 && a.y <= h) { if (a.vy < -4) { this.emit('land', { a, v: -a.vy }); this.noise(a, 14); } a.y = h; a.vy = 0; a.ground = true; }
+      if (a.vy <= 0 && a.y <= h) { if (a.vy < -4) { this.emit('land', { a, v: -a.vy }); this.noise(a, 14); } a.y = h; a.vy = 0; a.ground = true; a.tuck = false; }
     }
     const v = Math.hypot(a.vx, a.vz); a.speed = v;
     if (a.ground && v > 3.3) { a.foot += v * dt; if (a.foot > 2.1) { a.foot = 0; this.emit('step', { a }); this.noise(a, 13); } }
+  }
+  // Duckjump: wer in der Luft duckt, zieht die Füße an und kommt so auf höhere Kisten. Der Blick bleibt dabei ruhig.
+  tuck(a, duck) {
+    if (a.ground) return;
+    if (duck && !a.tuck) { const low = a.eye - 1.12; a.tuck = true; a.y += TUCK; a.py += TUCK; a.eye = 1.12; a.stepOff -= TUCK - low; }
+    else if (!duck && a.tuck && a.y - TUCK > footHeight(a.x, a.z, R)) { a.tuck = false; a.y -= TUCK; a.py -= TUCK; a.eye += TUCK; }
   }
   slide(a, ax, d) {
     if (!d) return;

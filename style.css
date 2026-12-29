@@ -154,3 +154,4 @@ fieldset label:has(:focus-visible),button:focus-visible,input:focus-visible{outl
 #board{width:min(580px,94%)}#board td,#board th{white-space:nowrap}.online.touch #board .q{display:none}
 .flat:not(.rot).friends:not(.live) #title{display:none}.flat:not(.rot) #online button{min-height:46px}
 #crew .link{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}.link input{flex:1 1 200px;background:#1b2d4c;border:0;color:#fff;min-height:44px;padding:6px 12px;font-size:17px;-webkit-user-select:text;user-select:text}#crew .link button{background:var(--fire);color:var(--ink);margin:0}
+#shop h2 small{font-size:.6em;margin-left:14px;color:#c9d9f2;font-weight:600}
