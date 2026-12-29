@@ -55,6 +55,8 @@ function reach(m, a, k, e, L, goal, pole) {
 function wrist(m, k, e, L, q) { const F = m.B[k].quaternion, r = F.clone().invert().multiply(q); let t = 2 * Math.atan2(r.x * L.ax.x + r.y * L.ax.y + r.z * L.ax.z, r.w); if (t > Math.PI) t -= 2 * Math.PI; else if (t < -Math.PI) t += 2 * Math.PI; F.multiply(Q().setFromAxisAngle(L.ax, t * .55)); m.B[e].quaternion.copy(q); }
 const dirs = (f, p) => [V(...f).normalize(), V(...p).normalize()], RG = dirs([-.12, -.22, -1], [-1, 0, .12]), LG = dirs([.8, .12, -.55], [-.1, 1, .1]), LP = dirs([.25, -.1, -1], [1, .2, .2]);
 
+const REST4 = [0, 0, 0, 0];
+// limbs: kleine Unterschiede in der Lage von Beinen und Armen am Boden, clutch: Hände an die Wunde
 // p: dt, w, speed, fw, sd (Weg nach vorn und zur Seite), duck, air, pitch, since (Zeit seit dem Schuss), load (0..1), busy, fl, fh, fs (Treffer), dead, rel
 export function pose(m, p) {
   const { B, D } = m, dt = p.dt || 0, kk = Math.min(1, dt * 9 + (dt ? 0 : 1)), sp = m.sp = lerp(m.sp, p.speed || 0, kk), duck = p.duck || 0, air = p.air || 0, dead = p.dead || 0, pitch = (p.pitch || 0) * (1 - dead), fl = (p.fl || 0) ** 2, fs = p.fs || 0;
@@ -74,7 +76,7 @@ export function pose(m, p) {
     if (m.dz < -.3) tip *= -.4; const st = s < 0 ? -1 : 1; // linker Fuß steht vorn
     const rx0 = s * (.12 + duck * .05), rz0 = st * (.14 + duck * .16), G = V(lerp(rx0, s * lerp(.1, .06, run) + wx * f * span, mv), .102 + h * mv + Math.max(0, -tip) * .09 * mv, lerp(rz0, wz * f * span - .02, mv)); if (duck > .2 && s > 0) G.y += duck * (1 - mv) * .07;
     if (air) G.lerp(V(s * .12, hy - .62 - (s > 0 ? .1 : 0), s > 0 ? .22 : -.08), air); let yaw = lerp(s < 0 ? .12 : -.42, yP * .5 - s * .06, mv), tp = tip * mv + (duck > .2 && s > 0 ? -duck * (1 - mv) * .6 : 0) - air * .5;
-    const pole = V(s * (.18 + duck * .28), 0, -1).applyAxisAngle(YA, yaw * .5); if (dead) { G.lerp(V(s * .17 * 1.2, s > 0 ? .1 : .34, -.03).applyQuaternion(qb).setX(V(s * .2, 0, 0).applyQuaternion(qb).x), dead); pole.lerp(V(s * 1, 0, -.35), dead); tp = -dead * .9; yaw = -s * .5 * dead; }
+    const pole = V(s * (.18 + duck * .28), 0, -1).applyAxisAngle(YA, yaw * .5); if (dead) { const li = p.limbs || REST4, w = s * mir * (.2 + li[o ? 1 : 0] * .1); G.lerp(V(w, (s > 0 ? .1 : .34) + (li[o ? 1 : 0] + .5) * .1, -.03).applyQuaternion(qb), dead * dead); pole.lerp(V(s * 1, 0, -.35), dead); tp = -dead * .9; yaw = -s * .5 * dead; }
     reach(m, a, k, e, L, G, pole.normalize()); const q = ry(yaw).multiply(rx(tp)); if (dead) q.slerp(B[k].quaternion, dead * .6); B[e].quaternion.copy(q); hang(m, toe, e, tp < 0 && !dead ? ry(yaw).multiply(rx(tp * .35)) : q);
   }
   // Waffe
@@ -83,7 +85,7 @@ export function pose(m, p) {
   const O = V(g[0][0] + low * .02, g[0][1] - low * .13 - ld * .06 - (p.busy ? .16 : 0) - duck * .01 + breath * .7, g[0][2] + kick + low * .05 + ld * .02).applyQuaternion(rx(pitch * .9)); H.position.copy(A).add(O); H.quaternion.copy(gq);
   // Hände
   const put = (a, k, e, L, inv, at, [f, n], pole, hang0) => { const q = gq, F = f.clone().applyQuaternion(q), N = n.clone().applyQuaternion(q), W = V(...at).applyQuaternion(q).add(H.position).addScaledVector(F, -.085).addScaledVector(N, -.032); let hq = frame(F, N).multiply(inv);
-    if (hang0 > 0) { W.lerp(HP, hang0); } if (dead) { const s = a === LU ? -1 : 1, t = V(s * .5, s > 0 ? .95 : 1.72, -.02).applyQuaternion(qb); W.lerp(V(s * (.3 + Math.abs(t.x) * .4), t.y, t.z), ease(dead * 1.6)); pole.lerp(V(s, -.4, 0), dead); }
+    if (hang0 > 0) { W.lerp(HP, hang0); } if (p.clutch > 0) W.lerp(V((a === LU ? -.05 : .08), 1.24, -.25).applyQuaternion(qC).add(V(0, hy - D.bones[PEL].y, -.02)), p.clutch * (a === LU ? 1 : .6)); if (dead) { const s = a === LU ? -1 : 1, li = (p.limbs || REST4)[s > 0 ? 2 : 3], low0 = (p.duck || 0) * .44, t = V(s * mir * (.5 - Math.abs(li) * .12), (s > 0 ? 1.05 : 1.55) + li * .3 - low0, -.02).applyQuaternion(qb); W.lerp(t, ease(dead * 1.15) * dead); pole.lerp(V(s, -.4, 0), dead); }
     reach(m, a, k, e, L, W, pole.normalize()); if (dead) hq = hq.slerp(B[k].quaternion, ease(dead * 1.6)); wrist(m, k, e, L, hq); };
   put(RU, RF, RH, D.armR, D.hR, [.004, -.045, .018], RG, V(.75, -1, .35));
   let at = g[1], grip = p.w === 1 ? LP : LG; HP.set(-.27, hy + .03, -.24).applyQuaternion(ry(yP * .5)); let away = at ? 0 : 1 - .25 * run;

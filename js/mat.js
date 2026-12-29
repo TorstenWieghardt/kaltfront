@@ -45,7 +45,7 @@ export function dress(m, { snow = 0, vary = .25, extra = '', head = '', uniforms
   m.customProgramCacheKey = () => [snow, vary, extra, head, rough].join('|'); return m;
 }
 // Maserung und Körnung hängen an der Waffe, nicht an der Welt
-export function local(m) { if (m.userData.loc) return m; m.userData.loc = 1; const old = m.onBeforeCompile; m.onBeforeCompile = s => { old(s); s.vertexShader = 'varying vec3 vOb;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOb = position;'); }; return m; }
+export function local(m) { if (m.userData.loc) return m; m.userData.loc = 1; const old = m.onBeforeCompile; m.onBeforeCompile = s => { old(s); s.vertexShader = 'varying vec3 vOb; varying float vEd;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOb = position; vEd = clamp(uv.x - 50., 0., 1.);'); }; return m; }
 export function stuff(name, { rough = .85, metal = 0, bump = 1, color = 0xffffff, ...d } = {}) {
   const o = { vertexColors: true, roughness: rough, metalness: metal, color }; if (name) { o.map = photo(name); if (!LOW && bump) { o.normalMap = photo(name + '_n', false); o.normalScale = new THREE.Vector2(bump, bump); } }
   return dress(new THREE.MeshStandardMaterial(o), d);

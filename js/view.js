@@ -7,6 +7,7 @@ import * as A from './art.js';
 import { Post } from './post.js';
 import { LOW, canvas, tex, photo, loaded } from './mat.js';
 import { buildWorld } from './world.js';
+const BLOOD = 0xb80d10;
 import { soldier, hands, pose, people } from './soldat.js';
 import { gun, casing } from './guns.js';
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -94,26 +95,26 @@ export class View {
     // Schneefall: Würfel um die Kamera, läuft endlos um
     const n = 3200, f = new Float32Array(n * 3).map(() => Math.random() * 40), sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(f, 3));
     this.snow = new THREE.Points(sg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: { value: 700 }, t: { value: 0 }, cam: { value: new THREE.Vector3() } }, vertexShader: `uniform float px,t; uniform vec3 cam; varying float a; void main(){ vec3 q = position + vec3(t*.7+sin(t*.6+position.y)*.5, -t*1.5, t*.35); q = mod(q - cam, 40.) - 20.; vec3 w = q + cam; a = smoothstep(20.,12.,length(q))*smoothstep(.5,1.6,length(q)); if (w.y < 5.3 && (${HOUSES.map(h => `w.x > ${h.x}. && w.x < ${h.x + h.w}. && w.z > ${h.z}. && w.z < ${h.z + h.d}.`).join(' || ')})) a = 0.; vec4 m = viewMatrix * vec4(q + cam,1.); gl_Position = projectionMatrix * m; gl_PointSize = clamp(.03*px/max(.1,-m.z),1.5,14.); }`, fragmentShader: 'varying float a; void main(){ gl_FragColor = vec4(1.,1.,1.,a*.85*smoothstep(.5,.2,length(gl_PointCoord-.5))); }' })); this.snow.frustumCulled = false; this.snow.geometry.setDrawRange(0, 1500); s.add(air(this.snow));
-    const decal = (t, color, count, o) => { const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex(t), color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, opacity: o }), count); m.count = 0; m.k = 0; m.max = count; m.frustumCulled = false; s.add(m); return m; };
-    this.holes = decal(A.holeTex(), 0xffffff, 160, 1); this.blood = decal(A.splatTex(), 0x300204, 140, .92); this.scorch = decal(A.scorchTex(), 0xffffff, 24, .9);
+    const decal = (t, color, count, o, wet) => { const q = { map: tex(t), color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, opacity: o }, m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), wet ? new THREE.MeshStandardMaterial({ ...q, roughness: wet, metalness: 0 }) : new THREE.MeshBasicMaterial(q), count); m.receiveShadow = !!wet; m.count = 0; m.k = 0; m.max = count; m.frustumCulled = false; s.add(m); return m; };
+    this.holes = decal(A.holeTex(), 0xffffff, 160, 1); this.blood = decal(A.splatTex(), BLOOD, 120, 1, .4); this.spray = decal(A.sprayTex(), BLOOD, 80, 1, .45); this.drip = decal(A.dripTex(), BLOOD, 50, 1, .3); this.pools = decal(A.poolTex(), BLOOD, 24, 1, .16); this.grow = []; this.scorch = decal(A.scorchTex(), 0xffffff, 24, .9);
     this.tracers = Array.from({ length: 30 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffd08a, transparent: true, opacity: .7, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; s.add(air(m)); return m; }); this.ti = 0;
     this.flashes = Array.from({ length: 10 }, () => { const m = new THREE.Sprite(this.newFlash()); m.visible = false; s.add(air(m)); return m; }); this.fi = 0;
     // Patronenhülsen fliegen, springen und bleiben eine Weile liegen
     const cm = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .9, roughness: .3 }); this.cases = Array.from({ length: LOW ? 14 : 36 }, () => { const m = new THREE.Mesh(casing(), cm); m.visible = false; m.v = [0, 0, 0]; s.add(m); return m; }); this.ci = 0; this.onCase = null; this.late = [];
     this.clouds = new Map(); this.nadeM = new Map(); this.itemM = new Map();
-    const put = (g, w, h, d, x, y, z, c, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: c, roughness: .7, ...o })); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); }; this.bomb = new THREE.Group(); s.add(this.bomb);
-    put(this.bomb, .5, .13, .34, 0, .065, 0, 0x2b2a24); for (const z of [-.1, 0, .1]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.042, .042, .3, 18), new THREE.MeshStandardMaterial({ color: 0x8e6a45, roughness: .8 })); m.rotation.z = Math.PI / 2; m.position.set(-.06, .17, z); m.castShadow = true; this.bomb.add(m); }
-    for (const x of [-.16, .04]) put(this.bomb, .03, .1, .33, x, .175, 0, 0x16171a); put(this.bomb, .12, .07, .2, .17, .165, 0, 0x1b1d22, { roughness: .4 }); put(this.bomb, .07, .004, .1, .17, .202, -.03, 0x3a0a06, { emissive: 0xff2a10, emissiveIntensity: .8 }); for (const [z, c] of [[-.06, 0xb02018], [.02, 0x2456b0], [.07, 0xc8a020]]) put(this.bomb, .14, .008, .008, .07, .218, z, c);
-    this.lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(A.flakeTex()), color: 0xff2a1a, blending: THREE.AdditiveBlending, depthWrite: false })); this.lamp.position.set(.18, .24, .06); this.bomb.add(air(this.lamp));
+    this.bomb = new THREE.Group(); s.add(this.bomb); const c4 = gun(10, true); c4.scale.setScalar(1.75); c4.traverse(m => { m.receiveShadow = true; }); this.bomb.add(c4);
+    this.lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(A.flakeTex()), color: 0xff2a1a, blending: THREE.AdditiveBlending, depthWrite: false })); this.lamp.position.set(.048, .11, .014); this.bomb.add(air(this.lamp));
   }
   part(x, y, z, vx, vy, vz, col, size, life, grav = 0, grow = 0, alpha = 1) {
     const P = this.P, i = P.i = (P.i + 1) % this.N; P.p.set([x, y, z], i * 3); P.v.set([vx, vy, vz], i * 3); P.c.set([col[0], col[1], col[2], alpha], i * 4); P.s[i] = size; P.l[i] = P.m[i] = life; P.g[i] = grav; P.gr[i] = grow; P.a[i] = alpha;
   }
-  stamp(m, p, n, size) {
-    const o = new THREE.Object3D(); o.position.set(p.x + n[0] * .012, p.y + n[1] * .012, p.z + n[2] * .012); o.lookAt(o.position.x + n[0], o.position.y + n[1], o.position.z + n[2]); o.rotateZ(Math.random() * 6.28); o.scale.setScalar(size); o.updateMatrix();
+  // up: wohin die Oberkante des Bildes zeigt, sonst zufällig gedreht. len: Länge in dieser Richtung
+  stamp(m, p, n, size, up, len = size) {
+    const o = new THREE.Object3D(), Z = new THREE.Vector3(...n), g = .012 + (m.k % 9) * .0007; o.position.set(p.x + n[0] * g, p.y + n[1] * g, p.z + n[2] * g);
+    if (up) { const X = new THREE.Vector3(...up).cross(Z).normalize(), Y = Z.clone().cross(X); o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z)); } else { o.lookAt(o.position.x + n[0], o.position.y + n[1], o.position.z + n[2]); o.rotateZ(Math.random() * 6.28); } o.scale.set(size, len, 1); o.updateMatrix();
     m.setMatrixAt(m.k, o.matrix); m.k = (m.k + 1) % m.max; m.count = Math.min(m.max, m.count + 1); m.instanceMatrix.needsUpdate = true;
   }
-  clearRound() { for (const m of [this.holes, this.blood, this.scorch]) { m.count = 0; m.k = 0; } for (const a of this.actors) a.pool = 0; }
+  clearRound() { for (const m of [this.holes, this.blood, this.scorch, this.spray, this.drip, this.pools]) { m.count = 0; m.k = 0; } this.grow.length = 0; for (const a of this.actors) a.pool = 0; }
   flashAt(x, y, z, s) { const f = this.flashes[this.fi = (this.fi + 1) % this.flashes.length]; f.position.set(x, y, z); f.scale.setScalar(s); f.material.map = this.bursts[(Math.random() * 3) | 0]; f.material.rotation = Math.random() * 6; f.visible = true; f.life = s > 2 ? .11 : .04; }
   // Rückstoß als Feder: jeder Schuss stößt an, die Waffe schwingt von selbst zurück
   push(z, x, y, r) { const q = this.rec; q.vz += z; q.vx += x; q.vy += y; q.vr += r; }
@@ -150,10 +151,13 @@ export class View {
     const f = e.by && e.by !== e.b ? { x: e.b.x - e.by.x, z: e.b.z - e.by.z } : { x: Math.random() - .5, z: Math.random() - .5 }, l = Math.hypot(f.x, f.z) || 1, fx = f.x / l, fz = f.z / l, head = e.part === 'head', v = () => Math.random() - .5;
     for (let i = 0; i < (e.kill ? 26 : 12); i++) { const k = Math.random(); this.part(e.x, e.y, e.z, fx * k * 4.5 + v() * 1.6, v() * 1.8 + (head ? 1.7 : .8), fz * k * 4.5 + v() * 1.6, [.13 + k * .1, .004, .006], .012 + Math.random() * .035, .45 + k * .35, 9.5); }
     for (let i = 0; i < (e.kill || head ? 6 : 3); i++) this.part(e.x, e.y, e.z, fx * rnd(2.2, .4) + v() * .7, .3 + v() * .7, fz * rnd(2.2, .4) + v() * .7, [.2, .012, .014], .15, .3 + Math.random() * .25, 1.5, 1.1, .5);
-    const A = this.actors.find(q => q && q.a === e.b); if (A) { A.fl = 1; A.fs = v() > 0 ? 1 : -1; A.fh = head; }
-    const o = { x: e.x, y: e.y, z: e.z }, dl = Math.hypot(1, .25), w = rayMap(o, { x: fx / dl, y: -.25 / dl, z: fz / dl }, 3.2);
-    if (w) this.stamp(this.blood, { x: o.x + fx / dl * w.t, y: o.y - .25 / dl * w.t, z: o.z + fz / dl * w.t }, w.n, .3 + Math.random() * .5);
-    if (e.kill || Math.random() < .5) this.stamp(this.blood, { x: e.b.x + fx * .4 + v() * .8, y: heightAt(e.b.x, e.b.z, e.b.y + .3), z: e.b.z + fz * .4 + v() * .8 }, [0, 1, 0], .2 + Math.random() * .4);
+    const A = this.actors.find(q => q && q.a === e.b), force = e.w === SNIPER ? 1 : e.w === SHOTGUN || e.w === 6 ? .9 : e.w === 3 ? .5 : e.w === KNIFE ? 0 : .3; if (A) { A.fl = 1; A.fs = v() > 0 ? 1 : -1; A.fh = head; if (e.kill) A.die = { part: e.part, force, x: fx, z: fz, by: !!e.by && e.by !== e.b }; }
+    // Austritt: an der Wand dahinter läuft es herunter, im Schnee liegen Spritzer in Schussrichtung
+    const o = { x: e.x, y: e.y, z: e.z }, dl = Math.hypot(1, .25), w = rayMap(o, { x: fx / dl, y: -.25 / dl, z: fz / dl }, 3.2), at = w && { x: o.x + fx / dl * w.t, y: o.y - .25 / dl * w.t, z: o.z + fz / dl * w.t };
+    if (w && Math.abs(w.n[1]) < .5) { const s = .4 + Math.random() * .35 + (e.kill ? .25 : 0); this.stamp(this.drip, at, w.n, s, [0, 1, 0]); }
+    const far = w && Math.abs(w.n[1]) < .5 ? w.t : 9, gy = heightAt(e.b.x, e.b.z, e.b.y + .3), L = (e.kill ? 1.3 : .7) + force * .9 + Math.random() * .4, m = .15 + L / 2, px = e.b.x + fx * m, pz = e.b.z + fz * m;
+    if (far > L + .3 && Math.abs(heightAt(e.b.x + fx * L, e.b.z + fz * L, gy + .3) - gy) < .1 && Math.abs(heightAt(px, pz, gy + .3) - gy) < .1) { const a = v() * .3; this.stamp(this.spray, { x: px, y: gy, z: pz }, [0, 1, 0], L * (.55 + Math.random() * .3), [fx * Math.cos(a) - fz * Math.sin(a), 0, fx * Math.sin(a) + fz * Math.cos(a)], L); }
+    if (e.kill || Math.random() < .5) this.stamp(this.blood, { x: e.b.x + v() * .5, y: gy, z: e.b.z + v() * .5 }, [0, 1, 0], .16 + Math.random() * .28);
   }
   boom(e, big = 1) {
     this.flashAt(e.x, e.y + .4 * big, e.z, 4.5 * big); this.light.position.set(e.x, e.y + 1, e.z); this.light.intensity = 160 * big; const r = Math.sqrt(big);
@@ -190,21 +194,35 @@ export class View {
     if (this.clouds.size) { c.updateMatrixWorld(); for (const n of game.smokes) { const m = this.clouds.get(n.id); if (m) stir(m, n, game.time, c, this.t); } }
     const gun = me && me.hp > 0 && !(WEAPONS[me.w].scope && me.zoom > .6); if (gun) this.hand(me, o, dt); this.paint(gun);
   }
+  // Wie jemand fällt, hängt vom Treffer ab: Kopf sackt zusammen, Beine knicken nach vorn auf die Knie, schwere Treffer werfen um. Ist eine Wand im Weg, fällt er daneben.
+  topple(a, d, x, z, y) {
+    const v = () => Math.random() - .5, part = d?.part || 'body', f = d ? d.force : .3, head = part === 'head', legs = part === 'legs', front = a.yaw + Math.PI, base = legs ? front : d && d.by ? Math.atan2(d.x, d.z) : a.fallDir || 0;
+    const heavy = f > .7 && !legs, want = base + v() * (heavy ? .4 : .9), len = 1.95, free = q => { const s = Math.sin(q), c = Math.cos(q); let r = len; for (const h of [.35, .95]) { const w = rayMap({ x, y: y + h, z }, { x: s, y: 0, z: c }, len); if (w) r = Math.min(r, w.t); } if (Math.abs(heightAt(x + s * 1.1, z + c * 1.1, y + .3) - y) > .2) r = Math.min(r, 1.1); return r; };
+    let dir = want, best = -1; for (const o of [0, .5, -.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) { const r = free(want + o); if (r > best + .05) { best = r; dir = want + o; } if (best >= len) break; }
+    const S = head ? { sag: .85, buckle: .34, wait: .2, dur: .42, rest: .3 } : legs ? { sag: 1, buckle: .32, wait: .42, dur: .46, rest: .22 } : heavy ? { sag: .22, buckle: .3, wait: .03, dur: .5, rest: .08 } : { sag: .7, buckle: .55, wait: .34, dur: .5, rest: .18 };
+    return { ...S, dir, y, fx: Math.sin(dir), fz: Math.cos(dir), push: heavy && best >= len ? (f - .5) * .7 : 0, head, side: v() > 0 ? 1 : -1, clutch: head || heavy ? 0 : 1, limbs: [v() * 2, v() * 2, v() * 2, v() * 2], at: head ? 1.6 : legs ? .7 : 1.15, big: head ? .9 : legs ? .8 : 1.05 };
+  }
+  // Lache, die langsam größer wird
+  pool(p, size) { this.stamp(this.pools, p, [0, 1, 0], .01); const k = (this.pools.k + this.pools.max - 1) % this.pools.max, m = new THREE.Matrix4(); this.pools.getMatrixAt(k, m); this.grow = this.grow.filter(g => g.k !== k); this.grow.push({ k, m, t: 0, size: size * (1 + Math.random() * .4) }); }
+  bleeding(dt) { if (!this.grow.length) return; const m = new THREE.Matrix4(); for (const g of this.grow) { g.t += dt; const s = g.size * (.25 + .75 * (1 - Math.exp(-g.t / 3.2))) * 100; m.copy(g.m).scale(new THREE.Vector3(s, s, 1)); this.pools.setMatrixAt(g.k, m); } this.pools.instanceMatrix.needsUpdate = true; this.grow = this.grow.filter(g => g.t < 16); }
   actor(game, a, i, me, dt, al, o) {
     const side = game.side(a); let v = this.actors[i];
     if (!v || v.side !== side || v.name !== a.name) { if (v) s_remove(this.scene, v.m.root); v = this.actors[i] = { m: soldier(side), side, a, fl: 0, name: a.name, ph: 0, w: -1, fall: 0, pool: 0, guns: {} }; this.scene.add(v.m.root); v.tag = this.tag(a.name, side); this.scene.add(v.tag); v.m.root.tag = v.tag; }
     const m = v.m, r = m.root, x = lerp(a.px, a.x, al), y = lerp(a.py, a.y, al) + (a.stepOff || 0), z = lerp(a.pz, a.z, al);
-    v.a = a; r.visible = a !== me && !a.off; v.tag.visible = false; if (!r.visible) { v.fall = 0; return; }
+    v.a = a; r.visible = a !== me && !a.off; v.tag.visible = false; if (!r.visible) { v.fall = v.t = v.pool = 0; v.fallen = v.die = null; return; }
     r.position.set(x, y, z); m.helmet.visible = !!a.helmet; const near = this.cam.position.distanceToSquared(r.position) < 900; if (v.near !== near) { v.near = near; r.traverse(q => { if (q.castShadow || q.userData.sh) { q.userData.sh = true; q.castShadow = near; } }); } // ferne Figuren ohne Schatten
     if (v.w !== a.w) { v.w = a.w; m.hold.clear(); m.hold.add(v.guns[a.w] ||= gun(a.w)); }
     const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw), P = { dt, w: a.w, speed: a.speed || 0, fw: a.vx * fx + a.vz * fz, sd: a.vx * -fz + a.vz * fx, duck: clamp((1.62 - a.eye) / .5, 0, 1), air: v.air = lerp(v.air || 0, a.ground ? 0 : 1, Math.min(1, dt * 12)), pitch: a.pitch, since: game.time - a.lastShot, load: a.reloading > 0 ? 1 - a.reloading / WEAPONS[a.w].reload : 0, busy: a.busy };
     if (a.hp <= 0) {
-      v.fall = Math.min(1, v.fall + dt * 1.9); const k = v.fall ** 2, rel = (a.fallDir || 0) - a.yaw, gy = heightAt(x, z, y + .3), hit = v.fall > .72 ? Math.sin((v.fall - .72) / .28 * Math.PI) * .05 : 0;
-      r.rotation.set(0, 0, 0); r.rotation.order = 'YXZ'; r.rotation.y = a.fallDir || 0; r.rotation.x = k * 1.53 - hit; m.body.rotation.y = -rel; r.position.y = Math.max(gy, y) + k * .12; m.hold.visible = k < .4; pose(m, { ...P, speed: 0, air: 0, dead: Math.min(1, v.fall * 1.25), rel });
-      if (v.fall >= 1 && v.pool < 3) { v.pool++; this.stamp(this.blood, { x: x + Math.sin(a.fallDir || 0) * .9 + (Math.random() - .5) * .3, y: gy, z: z + Math.cos(a.fallDir || 0) * .9 + (Math.random() - .5) * .3 }, [0, 1, 0], .8 + v.pool * .3); }
+      const q = v.fallen ||= this.topple(a, v.die, x, z, Math.max(heightAt(x, z, y + .3), y)); v.t = (v.t || 0) + dt; const t = v.t, k = clamp((t - q.wait) / q.dur, 0, 1) ** 2.1, land = q.wait + q.dur, after = t - land, bounce = after > 0 && after < .3 ? Math.sin(after / .3 * Math.PI) * .05 * (1 - after / .3) : 0;
+      // Erst geben die Knie nach, dann kippt der Körper und bleibt liegen
+      const e = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }, sag = lerp(q.sag * e(t / q.buckle), q.rest, e((t - q.wait) / q.dur)), rel = q.dir - a.yaw, gy = q.y, dead = e((t - q.wait * .7) / (q.dur * .95)), sl = e(t / (land + .15)) * q.push; v.fall = clamp(t / land, 0, 1);
+      r.rotation.set(0, 0, 0); r.rotation.order = 'YXZ'; r.rotation.y = q.dir; r.rotation.x = k * 1.53 - bounce; r.position.set(x + q.fx * sl, gy + k * .12, z + q.fz * sl); m.body.rotation.y = -rel; m.hold.visible = t < .12;
+      pose(m, { ...P, speed: 0, air: 0, duck: sag, dead, rel, limbs: q.limbs, clutch: q.clutch * e(t / .2) * (1 - e((t - q.wait) / (q.dur * .7))), fl: Math.max(0, 1 - t * 3), fh: q.head, fs: q.side });
+      if (after > 0 && !v.pool) { v.pool = 1; const d = q.at * (1 - sag * .3) + sl; this.pool({ x: x + q.fx * d, y: gy, z: z + q.fz * d }, q.big); }
       return;
     }
-    if (v.fall) { v.fall = 0; v.pool = 0; m.body.rotation.y = 0; m.hold.visible = true; }
+    v.die = v.t ? null : v.die; if (v.fallen) { v.fall = v.t = v.pool = 0; v.fallen = null; m.body.rotation.y = 0; m.hold.visible = true; }
     r.rotation.set(0, a.yaw, 0); v.fl = Math.max(0, v.fl - dt * 4.5); pose(m, { ...P, fl: v.fl, fh: v.fh, fs: v.fs });
     if (o.team === a.team) { const d = this.cam.position.distanceTo(r.position); v.tag.visible = d > 2.8; v.tag.position.set(x, y + a.tall + .45, z); const k = Math.max(.9, d * .055); v.tag.scale.set(k * 1.6, k * .4, 1); }
   }
@@ -226,7 +244,7 @@ export class View {
     this.sync(this.nadeM, game.nades, n => gun(n.k), (m, n) => { m.position.set(lerp(n.px, n.x, al), lerp(n.py, n.y, al), lerp(n.pz, n.z, al)); m.rotation.x += n.vx * dt * 3; m.rotation.z += n.vz * dt * 3; });
     this.sync(this.itemM, game.items, n => { const g = gun(n.w); g.rotation.set(0, n.id * 6, Math.PI / 2); return g; }, (m, n) => { const q = m.position, k = q.lengthSq() ? Math.min(1, dt * 22) : 1; q.set(lerp(q.x, n.x, k), lerp(q.y, n.y + .05, k), lerp(q.z, n.z, k)); });
     this.sync(this.clouds, game.smokes, n => air(cloud(n, this.sunDir, this.fine())), (g, n) => { g.used = true; });
-    const b = game.bomb; this.bomb.visible = !!b && ['dropped', 'planted', 'defused'].includes(b.state); if (this.bomb.visible) { const q = this.bomb.position, far = Math.hypot(q.x - b.x, q.z - b.z) > 4 || b.state !== 'dropped', k = far ? 1 : Math.min(1, dt * 22); q.set(lerp(q.x, b.x, k), lerp(q.y, b.y, k), lerp(q.z, b.z, k)); const on = b.state === 'planted' && (this.t * (b.t > 10 ? 1 : b.t > 5 ? 2 : 4)) % 1 < .3 || b.state === 'dropped'; this.lamp.scale.setScalar(on ? .9 : .001); }
+    this.bleeding(dt); const b = game.bomb; this.bomb.visible = !!b && ['dropped', 'planted', 'defused'].includes(b.state); if (this.bomb.visible) { const q = this.bomb.position, far = Math.hypot(q.x - b.x, q.z - b.z) > 4 || b.state !== 'dropped', k = far ? 1 : Math.min(1, dt * 22); q.set(lerp(q.x, b.x, k), lerp(q.y, b.y, k), lerp(q.z, b.z, k)); const on = b.state === 'planted' && (this.t * (b.t > 10 ? 1 : b.t > 5 ? 2 : 4)) % 1 < .3 || b.state === 'dropped'; this.lamp.scale.setScalar(on ? .9 : .001); }
   }
   // Zeichen für die Bombe: über dem Träger und über der liegenden Bombe. Terroristen sehen es durch Wände, Antiterror nur mit freier Sicht.
   bombMark(game, o, make) {
