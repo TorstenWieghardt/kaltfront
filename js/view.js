@@ -1,7 +1,8 @@
 // Darstellung: zeigt das Dorf (world.js), Figuren, Waffe in der Hand und Effekte.
 import * as THREE from './three.js';
 import { W, D, HOUSES, heightAt, houseAt, indoorWood, rayMap, sees, kindAt } from './map.js';
-import { WEAPONS, KNIFE, PISTOL, SNIPER, SHOTGUN, dirOf } from './sim.js';
+import { cloud, stir, clearCloud } from './rauch.js';
+import { WEAPONS, C4, KNIFE, PISTOL, SNIPER, SHOTGUN, dirOf } from './sim.js';
 import * as A from './art.js';
 import { LOW, canvas, tex, photo, loaded } from './mat.js';
 import { buildWorld } from './world.js';
@@ -9,7 +10,7 @@ import { soldier, hands } from './figur.js';
 import { gun, casing } from './guns.js';
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // Haltung je Waffe: Ort im Bild, Versatz der linken Hand am Vorderschaft
-const HOLD = { 0: [[.17, -.17, -.36]], 1: [[.105, -.155, -.5], [.024, -.012, .232]], 2: [[.12, -.185, -.46], [0, .022, .06]], 3: [[.12, -.195, -.45], [0, .038, .0]], 4: [[.13, -.21, -.44], [0, .02, .06]], 5: [[.13, -.18, -.44], [0, .012, -.05]] };
+const HOLD = { 0: [[.17, -.17, -.36]], 1: [[.105, -.155, -.5], [.024, -.012, .232]], 2: [[.12, -.185, -.46], [0, .022, .06]], 3: [[.12, -.195, -.45], [0, .038, .0]], 4: [[.13, -.21, -.44], [0, .02, .06]], 5: [[.13, -.18, -.44], [0, .012, -.05]], 9: [[.115, -.17, -.4], [-.17, .03, .27]] };
 const step = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, up = (a, b, c, d, t) => step(a, b, t) * (1 - step(c, d, t)), rnd = (a = 1, b = -a) => b + Math.random() * (a - b);
 const WOODY = new Set(['stack', 'big', 'crate', 'logs']), METAL = new Set(['car', 'van']);
 // Woraus besteht die getroffene Stelle?
@@ -18,11 +19,11 @@ export const matAt = h => { const io = indoorWood(h.x - h.n[0] * .06, h.y, h.z -
 export class View {
   constructor(cv) {
     const r = this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
-    r.shadowMap.enabled = true; r.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.16; r.autoClear = false;
+    r.shadowMap.enabled = true; r.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.27; r.autoClear = false;
     const s = this.scene = new THREE.Scene(), HAZE = new THREE.Color(0xa9b9cf); s.fog = new THREE.FogExp2(HAZE, .0038);
     this.cam = new THREE.PerspectiveCamera(74, 1, .06, 700); this.cam.rotation.order = 'YXZ';
     this.sunDir = new THREE.Vector3(-.66, .5, .56).normalize();
-    const sun = this.sun = new THREE.DirectionalLight(0xffd2a0, 3.4); sun.castShadow = true; sun.shadow.mapSize.setScalar(LOW ? 1024 : 2048);
+    const sun = this.sun = new THREE.DirectionalLight(0xffdcb4, 3.7); sun.castShadow = true; sun.shadow.mapSize.setScalar(LOW ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 150 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .04; sun.shadow.radius = 2.2; s.add(sun, sun.target);
     // Himmel: Foto eines Wintertags, so gedreht, dass seine Sonne zu den Schatten passt. Unter dem Horizont liegt Schnee
     const off = .6 - .5 - Math.atan2(this.sunDir.z, this.sunDir.x) / (Math.PI * 2), sky = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { map: { value: photo('himmel') }, off: { value: off }, haze: { value: HAZE }, gain: { value: 1.5 } },
@@ -50,11 +51,20 @@ export class View {
   warmUp() {
     const s = this.scene, r = this.r, was = [], g = new THREE.Group(), h = new THREE.Group(); s.add(g); this.vs.add(h);
     WEAPONS.forEach((_, i) => g.add(gun(i))); for (const side of [0, 1]) { const m = soldier(side); g.add(m.root, this.tag('Test', side)); m.helmet.visible = true; h.add(this.sleeves[side] ||= hands(side)); } h.add(...this.models);
-    const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puff, color: 0xaeb4bd, transparent: true, depthWrite: false })); g.add(puff); this.bombMark(null, null, true);
+    const c0 = cloud({ x: 38, y: 1.2, z: 26, r: 3.5 }, this.sunDir); g.add(c0); this.bombMark(null, null, true);
     for (const t of this.bursts) r.initTexture(t);
     for (const q of [s, this.vs]) q.traverse(o => { was.push([o, o.visible, o.frustumCulled, o.count]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) o.count = 1; });
     this.cam.position.set(W / 2, 12, D / 2); r.clear(); r.render(s, this.cam); r.clearDepth(); r.render(this.vs, this.vc);
-    for (const [o, v, f, c] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; } s.remove(g); this.vs.remove(h); h.clear(); r.clear();
+    for (const [o, v, f, c] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; } s.remove(g); this.keep = c0; /* hält das fertige Rauchprogramm im Speicher, sonst ruckelt der erste Rauch */ this.vs.remove(h); this.icons = this.shots(); h.clear(); r.clear();
+  }
+  // Bilder der Waffen für Kaufmenü, Waffenliste und Abschussliste, direkt aus den eigenen Modellen
+  shots() {
+    const r = this.r, w = 384, h = 144, t = new THREE.WebGLRenderTarget(w, h, { samples: 4 }), s = new THREE.Scene(), c = new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 4), px = new Uint8Array(w * h * 4), l = new THREE.DirectionalLight(0xfff0dd, 3.2), old = r.getClearColor(new THREE.Color()), oa = r.getClearAlpha();
+    s.environment = this.scene.environment; s.environmentIntensity = 2.6; l.position.set(2, 3, 1); s.add(l); const out = WEAPONS.map((_, i) => {
+      const m = gun(i); s.add(m); const b = new THREE.Box3().setFromObject(m), q = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()), side = i !== C4, hw = Math.max((side ? z.z : z.x) / 2 * 1.04, z.y / 2 * 1.06 * w / h, i === 1 ? .15 : .06), hh = hw * h / w; Object.assign(c, { left: -hw, right: hw, top: hh, bottom: -hh }); c.updateProjectionMatrix(); c.position.copy(q); if (side) c.position.x += 2; else c.position.z += 2; c.lookAt(q);
+      r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.render(s, c); r.readRenderTargetPixels(t, 0, 0, w, h, px); s.remove(m);
+      return canvas(w, h, g => { const I = g.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = ((h - 1 - y) * w + x) * 4, o = (y * w + x) * 4, A = px[a + 3]; for (let k = 0; k < 3; k++) I.data[o + k] = A ? 255 * Math.min(1, px[a + k] / A) ** (1 / 2.2) : 0; I.data[o + 3] = A; } g.putImageData(I, 0, 0); }).toDataURL();
+    }); r.setRenderTarget(null); r.setClearColor(old, oa); t.dispose(); return out;
   }
   size() {
     const w = this.r.domElement.clientWidth || innerWidth, h = this.r.domElement.clientHeight || innerHeight; this.r.setPixelRatio(Math.min(devicePixelRatio, 2) * this.q); this.r.setSize(w, h, false);
@@ -164,6 +174,7 @@ export class View {
     this.sky.position.copy(c.position);
     this.fx(game, dt, al); this.bombMark(game, o);
     this.snow.material.uniforms.t.value = this.t; this.snow.material.uniforms.cam.value.copy(c.position); this.pts.material.uniforms.px.value = this.r.domElement.height / (2 * Math.tan(c.fov * Math.PI / 360));
+    if (this.clouds.size) { c.updateMatrixWorld(); for (const n of game.smokes) { const m = this.clouds.get(n.id); if (m) stir(m, n, game.time, c, this.t); } }
     this.r.clear(); this.r.render(s, c);
     if (me && me.hp > 0 && !(WEAPONS[me.w].scope && me.zoom > .6)) { this.hand(me, o, dt); this.r.clearDepth(); this.r.render(this.vs, this.vc); }
   }
@@ -193,7 +204,7 @@ export class View {
     if (o.team === a.team) { const d = this.cam.position.distanceTo(r.position); v.tag.visible = d > 2.8; v.tag.position.set(x, y + a.tall + .45, z); const k = Math.max(.9, d * .055); v.tag.scale.set(k * 1.6, k * .4, 1); }
   }
   tag(name, side) { const c = canvas(256, 64, g => { g.font = '700 34px "Barlow Condensed", Arial Narrow, sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(14,22,40,.85)'; g.strokeText(name, 128, 34); g.fillStyle = side ? '#a9d6ff' : '#ffc490'; g.fillText(name, 128, 34); g.beginPath(); g.moveTo(118, 46); g.lineTo(138, 46); g.lineTo(128, 60); g.stroke(); g.fill(); }); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false, opacity: .85 })); s.renderOrder = 5; return s; }
-  sync(map, list, make, upd) { const seen = new Set(); for (const o of list) { seen.add(o.id); let m = map.get(o.id); if (!m) { m = make(o); map.set(o.id, m); this.scene.add(m); } upd(m, o); } for (const [k, m] of map) if (!seen.has(k)) { this.scene.remove(m); map.delete(k); } }
+  sync(map, list, make, upd) { const seen = new Set(); for (const o of list) { seen.add(o.id); let m = map.get(o.id); if (!m) { m = make(o); map.set(o.id, m); this.scene.add(m); } upd(m, o); } for (const [k, m] of map) if (!seen.has(k)) { this.scene.remove(m); if (map === this.clouds) clearCloud(m); map.delete(k); } }
   fx(game, dt, al) {
     const P = this.P;
     for (let i = 0; i < this.N; i++) if (P.l[i] > 0) {
@@ -209,7 +220,7 @@ export class View {
     this.light.intensity *= Math.exp(-dt * 22); this.vflash.intensity *= Math.exp(-dt * 30);
     this.sync(this.nadeM, game.nades, n => gun(n.k), (m, n) => { m.position.set(lerp(n.px, n.x, al), lerp(n.py, n.y, al), lerp(n.pz, n.z, al)); m.rotation.x += n.vx * dt * 3; m.rotation.z += n.vz * dt * 3; });
     this.sync(this.itemM, game.items, n => { const g = gun(n.w); g.rotation.set(0, n.id * 6, Math.PI / 2); return g; }, (m, n) => { const q = m.position, k = q.lengthSq() ? Math.min(1, dt * 22) : 1; q.set(lerp(q.x, n.x, k), lerp(q.y, n.y + .05, k), lerp(q.z, n.z, k)); });
-    this.sync(this.clouds, game.smokes, () => { const g = new THREE.Group(); for (let i = 0; i < 17; i++) { const a = i * 2.4, r = Math.sqrt((i + .5) / 17) * 2.5, q = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puff, color: i % 3 ? 0xaeb4bd : 0x8f97a3, transparent: true, depthWrite: false, rotation: i })); q.position.set(Math.cos(a) * r, ((i * 7) % 5) * .62 - .8, Math.sin(a) * r); g.add(q); } return g; }, (g, n) => { const k = Math.min(1, (14 - n.t) * 1.6), f = Math.min(1, n.t / 2); g.position.set(n.x, n.y, n.z); g.scale.setScalar(.25 + k * .75); g.children.forEach((q, i) => { q.scale.setScalar((4.1 + (i % 4) * .5) * (.25 + k * .75)); q.material.opacity = f; q.material.rotation += dt * (i % 2 ? .1 : -.1); }); });
+    this.sync(this.clouds, game.smokes, n => cloud(n, this.sunDir), (g, n) => { g.used = true; });
     const b = game.bomb; this.bomb.visible = !!b && ['dropped', 'planted', 'defused'].includes(b.state); if (this.bomb.visible) { const q = this.bomb.position, far = Math.hypot(q.x - b.x, q.z - b.z) > 4 || b.state !== 'dropped', k = far ? 1 : Math.min(1, dt * 22); q.set(lerp(q.x, b.x, k), lerp(q.y, b.y, k), lerp(q.z, b.z, k)); const on = b.state === 'planted' && (this.t * (b.t > 10 ? 1 : b.t > 5 ? 2 : 4)) % 1 < .3 || b.state === 'dropped'; this.lamp.scale.setScalar(on ? .9 : .001); }
   }
   // Zeichen für die Bombe: über dem Träger und über der liegenden Bombe. Terroristen sehen es durch Wände, Antiterror nur mit freier Sicht.

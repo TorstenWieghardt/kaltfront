@@ -10,7 +10,7 @@ export const SIDES = ['Terroristen', 'Antiterror'];
 // spread/move/air in Radiant, kick in Grad pro Schuss (hoch, seitlich)
 const spray = [[.5, 0], [.62, .05], [.75, -.1], [.8, .12], [.8, .2], [.7, .32], [.55, .4], [.4, .42], [.3, .3], [.25, -.2], [.22, -.5], [.2, -.6], [.2, -.55], [.2, -.4], [.2, .1], [.2, .45], [.2, .55], [.2, .4]];
 const none = { mag: 0, res: 0, spread: 0, move: 0, air: 0, bloom: 0, kick: [[0, 0]], n: 0, reload: 1, rate: .5, fall: 1 };
-export const KNIFE = 0, PISTOL = 1, SMG = 2, RIFLE = 3, SNIPER = 4, SHOTGUN = 5, HE = 6, SMOKE = 7, FLASH = 8;
+export const KNIFE = 0, PISTOL = 1, SMG = 2, RIFLE = 3, SNIPER = 4, SHOTGUN = 5, HE = 6, SMOKE = 7, FLASH = 8, C4 = 9;
 export const WEAPONS = [
   { ...none, name: 'Bordmesser', type: 'Messer', dmg: 45, rate: .5, auto: 1, speed: 6.4, slot: 2 },
   { name: 'Spatz', type: 'Pistole', dmg: 30, head: 3.4, rate: .16, mag: 12, res: 48, auto: 0, reload: 1.5, spread: .004, move: .018, air: .07, bloom: .005, fall: .97, speed: 6.1, kick: [[.9, .1], [.9, -.12]], n: 1, slot: 1 },
@@ -21,6 +21,7 @@ export const WEAPONS = [
   { ...none, name: 'Splitter', type: 'Splittergranate', nade: 'he', speed: 6.1, slot: 3, price: 300 },
   { ...none, name: 'Rauch', type: 'Rauchgranate', nade: 'smoke', speed: 6.1, slot: 3, price: 300 },
   { ...none, name: 'Blende', type: 'Blendgranate', nade: 'flash', speed: 6.1, slot: 3, price: 200 },
+  { ...none, name: 'Bombe', type: 'Sprengsatz', speed: 6.1, slot: 4 },
 ];
 export const SHOP = [SMG, SHOTGUN, RIFLE, SNIPER, 'armor', 'helmet', HE, SMOKE, FLASH];
 export const HELMET = .5; // so viel vom Kopfschaden kommt mit Helm noch an
@@ -31,11 +32,14 @@ export const LEVELS = {
   schwer: { react: .28, e0: .07, e1: .016, turn: 10, dmg: 1, head: .35 },
 };
 export const BOTNAMES = ['Wolf', 'Luchs', 'Falk', 'Berg', 'Nord', 'Rabe', 'Dorn', 'Viper', 'Zorn', 'Krähe'];
-const newCmd = () => ({ f: 0, s: 0, jump: 0, duck: 0, walk: 0, fire: 0, alt: 0, reload: 0, use: 0, slot: -1, yaw: 0, pitch: 0 });
+const newCmd = () => ({ f: 0, s: 0, jump: 0, duck: 0, walk: 0, fire: 0, alt: 0, reload: 0, use: 0, slot: -1, pick: -1, yaw: 0, pitch: 0 });
 const rnd = (a = 1, b = 0) => b + Math.random() * (a - b), pick = l => l[(Math.random() * l.length) | 0];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const wrap = a => { a = (a + Math.PI) % (2 * Math.PI); return a < 0 ? a + Math.PI : a - Math.PI; };
 export const dirOf = (yaw, pitch) => ({ x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) });
+export const HOLE = 1.3, GAP = 2.4; // so lange bleibt Rauch nach Schuss oder Explosion offen
+// Abstand eines Punkts von einer Schussbahn
+export const offLine = (h, p) => { const x = p.x - h.o.x, y = p.y - h.o.y, z = p.z - h.o.z, k = Math.max(0, Math.min(h.l, x * h.d.x + y * h.d.y + z * h.d.z)); return Math.hypot(x - h.d.x * k, y - h.d.y * k, z - h.d.z * k); };
 export const eyeOf = a => ({ x: a.x, y: a.y + a.eye, z: a.z });
 
 export class Game {
@@ -52,7 +56,15 @@ export class Game {
     else if (this.free) { this.phase = 'live'; this.clock = this.ffa ? 480 : 300; this.round = 1; for (const a of this.actors) { this.strip(a); if (!a.gone) this.spawn(a); } this.emit('round', { n: 1 }); }
     else this.startRound();
   }
-  emit(type, d) { const e = { type, ...d }; this.events.push(e); this.tap?.(e); }
+  emit(type, d) { const e = { type, ...d }; this.pierce(e); this.events.push(e); this.tap?.(e); }
+  // Schüsse reißen für kurze Zeit Kanäle in den Rauch, Splittergranaten ein großes Loch
+  pierce(e) {
+    if (!this.smokes.length || e.type !== 'shot' && e.type !== 'boom') return; const T = this.time;
+    for (const s of this.smokes) {
+      if (e.type === 'boom') { if (Math.hypot(e.x - s.x, e.y - s.y, e.z - s.z) < s.r + 2.5) s.gap = { x: e.x, y: e.y + .4, z: e.z, t: T }; continue; }
+      s.holes = (s.holes || []).filter(h => T - h.t < HOLE); for (const q of e.ends) { const l = Math.hypot(q.x - e.o.x, q.y - e.o.y, q.z - e.o.z) || 1, d = { x: (q.x - e.o.x) / l, y: (q.y - e.o.y) / l, z: (q.z - e.o.z) / l }, h = { o: e.o, d, l, t: T }; if (offLine(h, s) < s.r) s.holes.push(h); } s.holes = s.holes.slice(-8);
+    }
+  }
   alive(t) { return this.actors.filter(a => a.team === t && a.hp > 0).length; }
   side(a) { if (this.ffa) return a.id & 1; return a.team === this.atk ? 0 : 1; }
   strip(a) { a.prim = 0; a.nades = []; a.armor = 0; a.helmet = false; }
@@ -75,7 +87,7 @@ export class Game {
       bomb: false, prog: 0, busy: false, throwing: 0, w: a.prim || PISTOL, spawnT: this.time,
       ammo: WEAPONS.map(w => ({ mag: w.mag, res: w.res })),
     });
-    a.py = a.y; a.cmd.yaw = yaw; a.cmd.pitch = 0; a.cmd.fire = 0; a.cmd.slot = -1;
+    a.py = a.y; a.cmd.yaw = yaw; a.cmd.pitch = 0; a.cmd.fire = 0; a.cmd.slot = a.cmd.pick = -1;
     a.ai = { leg: 0, scan: rnd(.1), target: null, vis: false, seen: 0, react: .5, last: null, lastT: -9, path: [], goal: null, repath: 0, strafe: 0, strafeT: 0, ey: 0, ep: 0, errT: 0, sty: 0, stp: 0, stuck: 0, sx: x, sz: z, side: 0, wait: rnd(1.2), head: 0, pause: 0, nadeT: rnd(6, 2), holdT: 0 };
   }
   startRound() {
@@ -83,7 +95,7 @@ export class Game {
     if (this.round === HALF + 1) { this.atk = 1 - this.atk; this.loss = [0, 0]; for (const a of this.actors) { a.money = 800; a.hp = 0; } this.emit('swap', {}); }
     this.phase = 'freeze'; this.clock = FREEZE; this.winner = -1; this.nades = []; this.smokes = []; this.items = [];
     this.site = (Math.random() * 2) | 0; this.info = null; this.liveT = 1e9;
-    for (const a of this.actors) { a.dealt = {}; a.rk = a.ra = 0; if (a.hp <= 0) this.strip(a); }
+    for (const a of this.actors) { a.dealt = {}; a.bought = {}; a.rk = a.ra = 0; if (a.hp <= 0) this.strip(a); }
     for (const a of this.actors) if (!a.gone) this.spawn(a);
     const A = this.actors.filter(a => a.team === this.atk && !a.gone); if (A.length) pick(A).bomb = true; this.bomb = { state: 'carried', x: 0, y: 0, z: 0, t: 0 };
     for (const a of this.actors) {
@@ -99,7 +111,7 @@ export class Game {
   buyLeft() { return this.free ? 0 : Math.max(0, Math.ceil(this.phase === 'freeze' ? this.clock + BUY_TIME : this.phase === 'live' ? BUY_TIME - this.time + this.liveT : 0)); }
   canBuy(a) { return this.free || a.hp > 0 && (this.phase === 'freeze' || this.phase === 'live' && this.time - this.liveT < BUY_TIME && Math.abs(a.x - SPAWN[this.side(a)].p[0][0]) < 9); }
   buy(a, id) {
-    const free = this.free, p = free ? 0 : priceOf(id);
+    const free = this.free, p = free ? 0 : priceOf(id), old = a.armor;
     if (!this.canBuy(a) || a.money < p) return false;
     if (id === 'armor') { if (a.armor >= 100) return false; a.armor = 100; }
     else if (id === 'helmet') { if (a.helmet) return false; a.helmet = a.wantHelmet = true; }
@@ -110,7 +122,14 @@ export class Game {
       a.prim = id; a.want = id; a.ammo[id] = { mag: WEAPONS[id].mag, res: WEAPONS[id].res };
       if (a.hp > 0) { a.w = id; a.equip = .5; a.reloading = 0; a.zoom = 0; }
     }
-    a.money -= p; this.emit('buy', { a, id }); return true;
+    a.money -= p; if (!free) (a.bought ||= {})[id] = { old }; this.emit('buy', { a, id }); return true;
+  }
+  // Zurückgeben: nur in der Kaufzeit, nur was in dieser Runde gekauft und noch nicht benutzt wurde
+  canSell(a, id) { const m = a.ammo?.[id], w = WEAPONS[id]; return !this.free && !!a.bought?.[id] && this.canBuy(a) && (id === 'armor' ? a.armor >= 100 : id === 'helmet' ? a.helmet : w.nade ? a.nades.includes(id) : a.prim === id && m.mag === w.mag && m.res === w.res); }
+  sell(a, id) {
+    if (!this.canSell(a, id)) return false;
+    if (id === 'armor') a.armor = a.bought.armor.old; else if (id === 'helmet') a.helmet = a.wantHelmet = false; else if (WEAPONS[id].nade) a.nades.splice(a.nades.indexOf(id), 1); else a.prim = 0;
+    if (a.w === id) { a.w = a.prim || PISTOL; a.equip = .3; a.throwing = 0; } delete a.bought[id]; a.money = Math.min(MAX_MONEY, a.money + priceOf(id)); this.emit('buy', { a, id }); return true;
   }
   autoBuy(a) {
     if (!a.prim) {
@@ -124,16 +143,17 @@ export class Game {
   }
   // Weggeworfenes fliegt in Blickrichtung, bei Toten fällt es einfach zu Boden
   fling(a) { const alive = a.hp > 0, d = dirOf(a.yaw, alive ? a.pitch : 0), v = alive ? 6.5 : 1; return { x: a.x, y: a.y + (alive ? Math.max(.6, a.tall - .5) : .6), z: a.z, vx: d.x * v + (a.vx || 0) * .6, vy: alive ? d.y * v + 2.2 : 1, vz: d.z * v + (a.vz || 0) * .6, by: a, at: this.time }; }
-  drop(a) { this.items.push({ w: a.prim, ...this.fling(a), ammo: a.ammo[a.prim], id: Math.random() }); if (this.free && this.items.length > 10) this.items.shift(); a.prim = 0; }
-  dropBomb(a) { if (!a.bomb) return; a.bomb = false; a.prog = 0; this.bomb = { state: 'dropped', t: 0, ...this.fling(a), home: { x: a.x, y: a.y, z: a.z } }; this.emit('bombdrop', { a }); }
+  drop(a) { this.items.push({ w: a.prim, ...this.fling(a), ammo: a.ammo[a.prim], id: Math.random() }); if (this.free && this.items.length > 10) this.items.shift(); if (a.bought) delete a.bought[a.prim]; a.prim = 0; }
+  dropBomb(a) { if (!a.bomb) return; a.bomb = false; a.prog = 0; if (a.w === C4) { a.w = a.prim || PISTOL; a.equip = .4; } this.bomb = { state: 'dropped', t: 0, ...this.fling(a), home: { x: a.x, y: a.y, z: a.z } }; this.emit('bombdrop', { a }); }
   // Hauptwaffe wegwerfen. Pistole und Messer behält jeder.
   dropGun(a) { if (!a.prim) return; const w = a.prim; this.drop(a); if (a.w === w) { a.w = PISTOL; a.equip = .45; a.shotN = 0; } a.reloading = 0; a.zoom = 0; this.emit('gundrop', { a, w }); }
   discardGun(a) { if (a.hp > 0 && !a.busy && !a.throwing && this.phase !== 'over') this.dropGun(a); }
-  // Taste G: erst die Bombe, sonst die Hauptwaffe in der Hand. Liefert, was geworfen wurde.
-  discard(a, gun = WEAPONS[a.w].slot === 0) {
+  // Taste G wirft, was man in der Hand hält. Mit Pistole, Messer oder Granate in der Hand geht die Bombe weg, falls man sie trägt.
+  held(a) { const k = WEAPONS[a.w].slot; return k === 4 ? 'bomb' : k === 0 ? 'gun' : a.bomb ? 'bomb' : ''; }
+  discard(a, what = this.held(a)) {
     if (a.hp <= 0 || a.busy || a.throwing || this.phase === 'over') return '';
-    if (a.bomb) { this.dropBomb(a); return 'bomb'; }
-    if (gun && a.prim) { this.dropGun(a); return 'gun'; } return '';
+    if (what === 'bomb' && a.bomb) { this.dropBomb(a); return 'bomb'; }
+    if (what === 'gun' && a.prim) { this.dropGun(a); return 'gun'; } return '';
   }
 
   step() {
@@ -201,7 +221,7 @@ export class Game {
       a.prim = near.w; a.ammo[near.w] = near.ammo; a.w = near.w; a.equip = .5; a.reloading = 0; a.zoom = 0; a.used = true; this.emit('pickup', { a, w: near.w, mag: near.ammo.mag, res: near.ammo.res }); return;
     }
     if (this.free) { a.used = !!a.cmd.use; return; }
-    if (!a.cmd.use) { a.used = false; a.prog = 0; return; }
+    if (!a.cmd.use && !(a.w === C4 && a.cmd.fire)) { a.used = false; a.prog = 0; return; }
     if (this.phase !== 'live' || a.used) return;
     if (!s && a.bomb && siteAt(a.x, a.z) >= 0 && a.ground) {
       if (!a.prog) this.emit('planting', { a });
@@ -260,7 +280,10 @@ export class Game {
       if (s.t > 13.4) continue;
       const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = dx * dx + dy * dy + dz * dz || 1;
       const t = Math.max(0, Math.min(1, ((s.x - a.x) * dx + (s.y - a.y) * dy + (s.z - a.z) * dz) / l));
-      if (Math.hypot(a.x + dx * t - s.x, a.y + dy * t - s.y, a.z + dz * t - s.z) < s.r * .85) return false;
+      if (Math.hypot(a.x + dx * t - s.x, a.y + dy * t - s.y, a.z + dz * t - s.z) < s.r * .85) {
+        const T = this.time, P = [-1.6, 0, 1.6].map(k => { const q = Math.max(0, Math.min(1, t + k / Math.sqrt(l))); return { x: a.x + dx * q, y: a.y + dy * q, z: a.z + dz * q }; });
+        if (s.gap && T - s.gap.t < GAP * .8 && Math.hypot(P[1].x - s.gap.x, P[1].y - s.gap.y, P[1].z - s.gap.z) < 2.6 || s.holes?.some(h => T - h.t < HOLE * .6 && P.every(p => offLine(h, p) < .3))) continue; return false;
+      }
     }
     return sees(a, b);
   }
@@ -336,15 +359,18 @@ export class Game {
   }
   // slot: 0 Hauptwaffe, 1 Pistole, 2 Messer, 3 Granaten (mehrfach drücken wechselt)
   weapon(a, dt) {
-    const c = a.cmd, t = this.time;
-    if (c.slot >= 0 && !a.throwing) {
-      let w = [a.prim, PISTOL, KNIFE][c.slot];
+    const c = a.cmd, t = this.time, lay = a.bomb && c.use && a.ground && this.phase === 'live' && siteAt(a.x, a.z) >= 0; // beim Legen kommt die Bombe von selbst in die Hand
+    if (a.w === C4 && !a.bomb) { a.w = a.prim || PISTOL; a.equip = .45; this.emit('switch', { a }); }
+    if (lay && a.w !== C4) { a.prevW = a.w; a.w = C4; a.equip = .3; a.reloading = 0; a.zoom = 0; a.throwing = 0; this.emit('switch', { a }); }
+    const has = c.pick >= 0 && (c.pick === PISTOL || c.pick === KNIFE || c.pick === a.prim || a.nades.includes(c.pick) || c.pick === C4 && a.bomb); if (has) c.slot = WEAPONS[c.pick].slot;
+    if (c.slot >= 0 && !a.throwing && !lay) {
+      let w = [a.prim, PISTOL, KNIFE, 0, a.bomb ? C4 : a.w][c.slot];
       if (c.slot === 3) w = a.nades.length ? a.nades[(a.nades.indexOf(a.w) + 1) % a.nades.length] : a.w;
-      if (c.slot === 0 && !a.prim) w = a.w;
+      if (c.slot === 0 && !a.prim) w = a.w; if (has) w = c.pick;
       if (w !== a.w) { a.prevW = a.w; a.w = w; a.equip = WEAPONS[w].nade || !w ? .3 : .45; a.reloading = 0; a.zoom = 0; a.shotN = 0; this.emit('switch', { a }); }
     }
-    c.slot = -1;
-    if (WEAPONS[a.w].nade || a.w === KNIFE) return this.hand(a, dt);
+    c.slot = c.pick = -1;
+    if (WEAPONS[a.w].nade || a.w === KNIFE || a.w === C4) return this.hand(a, dt);
     const w = WEAPONS[a.w], m = a.ammo[a.w];
     if (a.equip > 0) a.equip -= dt;
     a.zoom = w.scope && c.alt && !a.reloading && a.equip <= 0 && t - a.lastShot > .35 ? Math.min(1, a.zoom + dt * 7) : 0;
@@ -374,6 +400,7 @@ export class Game {
   hand(a, dt) {
     const c = a.cmd, w = WEAPONS[a.w], t = this.time; if (a.equip > 0) a.equip -= dt; a.zoom = 0; a.reloading = 0; c.reload = 0;
     a.punchP *= Math.exp(-9 * dt); a.punchY *= Math.exp(-9 * dt);
+    if (a.w === C4) { a.trigger = c.fire; return; }
     const ok = this.phase === 'live' && !a.busy && a.equip <= 0 && t >= a.next;
     if (w.nade) {
       if (a.throwing) {

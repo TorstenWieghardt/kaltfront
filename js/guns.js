@@ -67,6 +67,13 @@ const BUILD = {
   },
   6(g) { g.on('body', 'poly').add(new THREE.SphereGeometry(.036, 24, 18).scale(1, 1.18, 1), new THREE.Matrix4().setPosition(0, .012, -.03), '#4a5233', .5); for (const y of [-.01, .012, .034]) g.on('body', 'poly').cyl(I, 0, y, -.03, .0368 * Math.sqrt(1 - ((y - .012) / .05) ** 2), .0368 * Math.sqrt(1 - ((y - .012) / .05) ** 2), .0022, '#333922', 26); top(g); return [-.1]; },
   7(g) { can(g, '#5b6470', '#c9cdd2'); return [-.1]; }, 8(g) { can(g, '#33363b', '#c98f2a'); return [-.1]; },
+  // Sprengsatz: drei Stangen quer, Zünder mit Ziffernfeld, Kabel
+  9(g) {
+    const x = -.115, tilt = new THREE.Matrix4().makeRotationX(-.95).setPosition(x, .02, -.05), at = (a, b, c) => tilt.clone().multiply(new THREE.Matrix4().setPosition(a, b, c)), B = (m, a, b, c, w, h, d, col, s = 'poly') => g.on('body', s).box(at(a, b, c), 0, 0, 0, w, h, d, col, .5);
+    for (const y of [-.042, 0, .042]) { g.on('body', 'poly').cyl(at(0, y, 0), 0, 0, 0, .021, .021, .235, '#a8815a', 20, 1, 0, Math.PI / 2); for (const s of [-1, 1]) g.on('body', 'poly').cyl(at(s * .118, y, 0), 0, 0, 0, .0215, .0215, .006, '#6d4c30', 20, 1, 0, Math.PI / 2); }
+    for (const a of [-.075, .075]) B(0, a, 0, .001, .018, .134, .046, '#17181b'); B(0, 0, 0, .029, .105, .088, .024, '#23262a'); B(0, 0, .026, .0415, .078, .022, .002, '#0a1a10'); for (let i = 0; i < 5; i++) if (i !== 2) B(0, -.026 + i * .013, .026, .043, .007, .013, .001, '#4dff7a', 'glow');
+    for (let i = 0; i < 9; i++) B(0, -.018 + (i % 3) * .018, .006 - (i / 3 | 0) * .0155, .0425, .012, .010, .004, '#8d939b'); for (const [a, c] of [[-.04, '#b02018'], [-.034, '#2456b0'], [-.046, '#c8a020']]) B(0, a, -.052 - (a + .04), .024, .003, .05, .003, c); return [-.1];
+  },
 };
 function top(g, y = .052) { const s = g.on('body', 'steel'); s.cyl(I, 0, y + .008, -.03, .011, .013, .022, S, 16).cyl(I, 0, y + .022, -.03, .009, .009, .008, K, 14); g.ex('body', 'steel', [[.03, y + .024], [.044, y + .024], [.066, y + .01], [.075, y - .05], [.071, y - .05], [.06, y + .004], [.03, y + .016]], .012, S, .001); const t = new THREE.TorusGeometry(.012, .0013, 8, 22); s.add(t, new THREE.Matrix4().makeRotationY(1.2).setPosition(-.018, y + .012, -.028), '#a4a8ae', 1); }
 function can(g, c, band) { const s = g.on('body', 'poly'); s.cyl(I, 0, .015, -.03, .029, .029, .105, c, 28).cyl(I, 0, .069, -.03, .025, .029, .006, c, 28).cyl(I, 0, -.039, -.03, .029, .026, .005, c, 28).cyl(I, 0, .045, -.03, .0294, .0294, .012, band, 28); for (let i = 0; i < 6; i++) { const a = i * 1.047; s.cyl(I, Math.cos(a) * .0288, .0, -.03 + Math.sin(a) * .0288, .0045, .0045, .012, '#0b0b0c', 8, 1, 0, 0); } top(g, .07); }

@@ -4,7 +4,7 @@
 // Sie geht für alle, auch für Gäste mit reinem Leserecht. Einmalige Dinge (Schuss, Abschuss) stehen darin als
 // nummerierte Liste, bis die Gegenseite die Nummer bestätigt. Wer die Leitung tauschen will, ersetzt nur connect().
 // Alles, was hereinkommt, ist ungeprüft: Zahlen gehen durch num(), Namen durch clean().
-import { Game, WEAPONS, SHOP, BOTNAMES, PISTOL, HE, priceOf, eyeOf } from './sim.js';
+import { Game, WEAPONS, SHOP, BOTNAMES, PISTOL, HE, C4, priceOf, eyeOf } from './sim.js';
 import { W, D } from './map.js';
 import { direct } from './rtc.js';
 
@@ -57,7 +57,7 @@ class Track {
     a.speed = Math.hypot(a.vx, a.vz); if (a.ground && a.speed > 3.3) { a.foot += a.speed * dt; if (a.foot > 2.1) { a.foot = 0; g.emit('step', { a }); g.noise(a, 13); } }
   }
 }
-const packState = a => [cm(a.x), cm(a.y), cm(a.z), Math.round(wrap(a.yaw) * 1000), Math.round(a.pitch * 1000), Math.round(a.vx * 20), Math.round(a.vz * 20), cm(a.eye), a.w, (a.ground ? 1 : 0) | (a.cmd.duck ? 2 : 0) | (a.reloading > 0 ? 4 : 0) | (a.zoom > .6 ? 8 : 0) | (a.cmd.use ? 16 : 0)];
+const packState = a => [cm(a.x), cm(a.y), cm(a.z), Math.round(wrap(a.yaw) * 1000), Math.round(a.pitch * 1000), Math.round(a.vx * 20), Math.round(a.vz * 20), cm(a.eye), a.w, (a.ground ? 1 : 0) | (a.cmd.duck ? 2 : 0) | (a.reloading > 0 ? 4 : 0) | (a.zoom > .6 ? 8 : 0) | (a.cmd.use || a.w === C4 && a.cmd.fire ? 16 : 0)];
 const readState = q => { q = arr(q); return [num(q[0], 0, W * 100) / 100, num(q[1], 0, 3000) / 100, num(q[2], 0, D * 100) / 100, num(q[3], -3200, 3200) / 1000, num(q[4], -1600, 1600) / 1000, num(q[5], -400, 400) / 20, num(q[6], -400, 400) / 20, num(q[7], 90, 170) / 100, int(q[8], 0, WEAPONS.length - 1), int(q[9], 0, 31)]; };
 
 // ---- Ereignisse packen ----
@@ -110,11 +110,12 @@ class Guest extends Game {
   toss(a, id, v) { a.nades.splice(a.nades.indexOf(id), 1); this.ask('t', id, Math.round(v.vx * 20), Math.round(v.vy * 20), Math.round(v.vz * 20)); this.emit('throw', { a, id }); }
   buy(a, id) {
     const p = this.free ? 0 : priceOf(id), has = id === 'armor' ? a.armor >= 100 : id === 'helmet' ? a.helmet : a.prim === id || a.nades.includes(id);
-    return this.canBuy(a) && a.money >= p && !has && this.ask('b', SHOP.indexOf(id));
+    if (!this.canBuy(a) || a.money < p || has) return false; if (!this.free) (a.bought ||= {})[id] = {}; return this.ask('b', SHOP.indexOf(id));
   }
   autoBuy() { this.ask('a'); }
   discardGun(a) { if (a.hp > 0 && !a.busy && a.prim) this.ask('d', 1); }
-  discard(a, gun = WEAPONS[a.w].slot === 0) { if (a.hp <= 0 || a.busy || a.throwing) return ''; const k = a.bomb ? 'bomb' : gun && a.prim ? 'gun' : ''; if (k) this.ask('d', k === 'gun' ? 1 : 0); return k; }
+  sell(a, id) { if (!this.canSell(a, id)) return false; delete a.bought[id]; return this.ask('v', SHOP.indexOf(id)); }
+  discard(a, what = this.held(a)) { if (a.hp <= 0 || a.busy || a.throwing) return ''; const k = what === 'bomb' && a.bomb || what === 'gun' && a.prim ? what : ''; if (k) this.ask('d', k === 'gun' ? 1 : 0); return k; }
 
   // Meldung des Gastgebers übernehmen
   apply(S, mine) {
@@ -150,8 +151,8 @@ class Guest extends Game {
     for (const q of arr(S.E)) { const n = int(arr(q)[0], 0, 1e9); if (n <= mine.seen) continue; mine.seen = n; const e = readEvent(this, q.slice(1)); if (e) this.happen(e); }
   }
   happen(e) {
-    const me = this.player, { b, by, a } = e;
-    if (e.type === 'round') for (const q of this.actors) { q.dealt = {}; q.rk = q.ra = 0; }
+    const me = this.player, { b, by, a } = e; if (e.type === 'shot') e.o = eyeOf(a); this.pierce(e);
+    if (e.type === 'round') for (const q of this.actors) { q.dealt = {}; q.bought = {}; q.rk = q.ra = 0; }
     if (e.type === 'hit') { if (by && by !== b) { const d = by.dealt[b.id] ||= { hp: 0, n: 0 }; d.hp += e.lost; d.n++; } if (b === me) { b.vx *= .7; b.vz *= .7; } if (by === me && b !== me && e.w !== HE && !e.kill) return; }
     if (e.type === 'kill') { b.fallDir = by ? Math.atan2(b.x - by.x, b.z - by.z) : 0; b.killer = by; if (by && by !== b) by.rk++; for (const q of e.helpers) q.ra++; if (this.free) for (const q of this.actors) delete q.dealt[b.id]; }
     if (e.type === 'pickup' && a === me) { a.ammo[e.w] = { mag: Math.max(0, e.mag), res: Math.max(0, e.res) }; }
@@ -244,7 +245,7 @@ export class Net {
   }
   act(g, a, e) {
     const k = e[1]; if (!a.ammo) return;
-    if (k === 'b') { const id = SHOP[int(e[2], 0, SHOP.length - 1)]; g.buy(a, id); return; } if (k === 'a') return g.autoBuy(a); if (k === 'd') return void (e[2] === 1 ? g.discardGun(a) : a.bomb && g.discard(a, false));
+    if (k === 'b') { const id = SHOP[int(e[2], 0, SHOP.length - 1)]; g.buy(a, id); return; } if (k === 'a') return g.autoBuy(a); if (k === 'd') return void (e[2] === 1 ? g.discardGun(a) : a.bomb && g.discard(a, 'bomb')); if (k === 'v') return void g.sell(a, SHOP[int(e[2], 0, SHOP.length - 1)]);
     if (g.phase !== 'live' || a.hp <= 0 && g.time - a.diedAt > .4) return; // kurz nach dem Tod zählt ein Schuss noch, der schon unterwegs war
     if (k === 't') { const id = int(e[2], 6, 8); if (a.hp > 0 && a.nades.includes(id)) g.toss(a, id, { vx: num(e[3], -500, 500) / 20, vy: num(e[4], -500, 500) / 20, vz: num(e[5], -500, 500) / 20 }); return; }
     if (k !== 's' && k !== 'x') return; showAct(g, a, e); const w = k === 's' ? int(e[2], 1, 5) : 0, H = arr(e[4]); a.shots += w ? 1 : 0; if (w && H.length) a.hits++;
