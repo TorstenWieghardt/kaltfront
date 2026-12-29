@@ -2,6 +2,7 @@
 import * as THREE from './three.js';
 import { W, D, KINDS, rects, SITES, HOUSES, heightAt } from './map.js';
 import { walkIn } from './haus.js';
+import { vehicle, wall as deco, garland } from './deko.js';
 import { LOW, R, Geo, canvas, tex, photo, stuff, dress, noise, fbm } from './mat.js';
 
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), step = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
@@ -77,9 +78,9 @@ function land() {
 
 export function buildWorld(scene) {
   const add = m => (scene.add(m), m), Q = {}, on = k => Q[k] ||= new Geo(), chimneys = [];
-  const info = groundInfo(), WOOD = ['#4d3626', '#3d2b1f', '#5a4636', '#46352a'], WALL = [[1.62, 1.54, 1.38], [1.66, 1.38, 1.02], [1.28, 1.36, 1.36], [1.5, 1.2, 1.08]], SHUT = ['#2f4a3c', '#5a2a22', '#2e3d52', '#4a3a2a'];
+  const info = groundInfo(), WOOD = ['#7a583e', '#634734', '#86694f', '#705542'], WALL = [[1.62, 1.54, 1.38], [1.66, 1.38, 1.02], [1.28, 1.36, 1.36], [1.5, 1.2, 1.08]], SHUT = ['#4d7560', '#8a4236', '#4a6382', '#7d6348'];
   // Schneekissen auf einer Fläche, mit weich abfallendem Rand
-  const pillow = (x, z, w, d, y, h, m) => { const nx = clamp(Math.round(w * 4), 3, 40), nz = clamp(Math.round(d * 4), 3, 40), q = new THREE.Vector3(), sx = x * 1.7 + z; on('snow').grid(nx, nz, (u, v) => { const a = 2 * u - 1, b = 1 - 2 * v, e = (1 - Math.abs(a) ** 7) * (1 - Math.abs(b) ** 7); q.set(x + a * w / 2, y + h * e * (.75 + .5 * noise(sx + a * w * 1.3, z + b * d * 1.3 + 50)) - (1 - e) * .02, z + b * d / 2); if (m) q.applyMatrix4(m); return [q.x, q.y, q.z]; }, [1, 1, 1], 2.4); };
+  const pillow = (x, z, w, d, y, h, m) => { const nx = clamp(Math.round(w * (LOW ? 2.5 : 4)), 3, 40), nz = clamp(Math.round(d * (LOW ? 2.5 : 4)), 3, 40), q = new THREE.Vector3(), sx = x * 1.7 + z; on('snow').grid(nx, nz, (u, v) => { const a = 2 * u - 1, b = 1 - 2 * v, e = (1 - Math.abs(a) ** 7) * (1 - Math.abs(b) ** 7); q.set(x + a * w / 2, y + h * e * (.75 + .5 * noise(sx + a * w * 1.3, z + b * d * 1.3 + 50)) - (1 - e) * .02, z + b * d / 2); if (m) q.applyMatrix4(m); return [q.x, q.y, q.z]; }, [1, 1, 1], 2.4); };
   // Schneewehe am Fuß einer Wand
   const drift = (a, b, l, n, gap = []) => { const nu = Math.max(2, Math.round(l * 2)); on('snow').grid(nu, 5, (u, v) => { const x = lerp(a[0], b[0], u), z = lerp(a[1], b[1], u), t = u * l, open = gap.reduce((s, g) => s * step(.5, 1, Math.abs(t - g)), 1), k = (.35 + .9 * noise(x * .9 + 7, z * .9)) * lerp(.12, 1, open), o = (1 - v) * (.28 + .55 * k); return [x + n[0] * (o - .02), .012 + .34 * k * v ** 2.1 - .02 * (1 - v), z + n[2] * (o - .02)]; }, [1, 1, 1], 2.4, (u, v) => lerp(1, .74, v)); };
   const open = (a, b, n, h = 4) => [.1, .5, .9].some(t => heightAt(lerp(a[0], b[0], t) + n[0] * .5, lerp(a[1], b[1], t) + n[2] * .5) < h), flat = (a, b, n) => [.25, .75].every(t => heightAt(lerp(a[0], b[0], t) + n[0] * .5, lerp(a[1], b[1], t) + n[2] * .5) === 0);
@@ -87,7 +88,7 @@ export function buildWorld(scene) {
 
   // Fenster in einem Wandrahmen: x = Mitte, y = Unterkante
   const win = (F, x, y, w, h, lit, shut, deep = .07) => {
-    const wc = '#d9d2c4', b = .075; on(lit ? 'lit' : 'glass').quad(...[[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([i, j]) => { const v = new THREE.Vector3(x + i * w / 2, y + j * h, .022).applyMatrix4(F); return [v.x, v.y, v.z]; }), new THREE.Vector3(0, 0, 1).transformDirection(F).toArray(), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const wc = '#d9d2c4', b = .075; if (shut && (x * 3 + y * 5 + F.elements[12] * 7 + F.elements[14] * 11 | 0) % 3 === 0) deco.box(on, F, x, y - .2, w + .1, pillow); on(lit ? 'lit' : 'glass').quad(...[[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([i, j]) => { const v = new THREE.Vector3(x + i * w / 2, y + j * h, .022).applyMatrix4(F); return [v.x, v.y, v.z]; }), new THREE.Vector3(0, 0, 1).transformDirection(F).toArray(), [[0, 0], [1, 0], [1, 1], [0, 1]]);
     for (const [dx, dy, ww, hh] of [[-w / 2, h / 2, b, h + b], [w / 2, h / 2, b, h + b], [0, h, w + b, b], [0, 0, w + b, b]]) on('wood').box(F, x + dx, y + dy, deep / 2 + .01, ww, hh, deep + .02, wc, .5);
     on('wood').box(F, x, y + h / 2, .035, .045, h, .035, wc, .5).box(F, x, y + h * .62, .035, w, .04, .035, wc, .5).box(F, x, y - .07, .09, w + .26, .06, .2, '#6b5c4c', .5); pillow(x, .1, w + .22, .19, y - .045, .07, F);
     if (shut) for (const s of [-1, 1]) { const cx = x + s * (w / 2 + .06 + w * .24); on('planks').box(F, cx, y + h / 2, .045, w * .46, h + .06, .04, shut, 1.1); for (const q of [.18, .82]) on('planks').box(F, cx, y + h * q, .075, w * .44, .09, .03, shut, 1.1); }
@@ -102,7 +103,8 @@ export function buildWorld(scene) {
       planks2(P, a, b, half * s, y0, y0 + rise, n.map(v => -v), len, k);
       for (const e of [1, -1]) { const f = [P(e * len, half * s, y0), P(e * len, half * s, y0 + th * .7), P(e * len, 0, y0 + rise + th * .8), P(e * len, 0, y0 + rise)], g = s * e > 0 ? f : [f[3], f[2], f[1], f[0]]; on('snow').quad(g[0], g[3], g[2], g[1], N(e, 0, 0), [[0, 0], [2, 0], [2, .2], [0, .2]], [.8, .85, .92]); }
       for (let l = -len + .4; l < len - .2; l += .85) on('wood').box(new THREE.Matrix4().makeTranslation(...P(l, (half - .28) * s, y0 + .28 * steep - .07)).multiply(new THREE.Matrix4().makeRotationY(alongX ? 0 : -Math.PI / 2)).multiply(new THREE.Matrix4().makeRotationX(s * Math.atan(steep))), 0, 0, 0, .1, .13, .75, WOOD[1], .5);
-      for (let l = -len + .3; l < len; l += R(.55, .16)) { const h = R(.5, .1) * (noise(l * .6, x) + .35); on('ice').cyl(null, ...P(l, half * s * 1.004, y0 - h / 2 + .05), .026, .003, h, [1, 1, 1], 5); }
+      if (!LOW && gable !== 'stone') { const G = P(0, (half + .035) * s, y0 - .02), m = M4(...G, alongX ? 0 : Math.PI / 2), g = new THREE.CylinderGeometry(.065, .065, 2 * len, LOW ? 5 : 9, 1, true, 0, Math.PI), c = g.clone(); g.rotateZ(Math.PI / 2); g.rotateX(0); on('iron').add(g, m.clone().multiply(M4(0, 0, 0, 0, Math.PI)), '#6b7076'); on('wood').bar(m, 0, -.02, (alongX ? -s : -s) * .075, 2 * len, .17, .04, WOOD[1], .8); }
+      for (let l = -len + .3; l < len; l += R(.55, .16)) { const h = R(.5, .1) * (noise(l * .6, x) + .35); on('ice').cyl(null, ...P(l, half * s * 1.004, y0 - h / 2 + .05), .026, .003, h, [1, 1, 1], LOW ? 3 : 5); }
     }
     const hw = half - o, gy = y0 + (o / half) * rise;
     for (const e of [1, -1]) { const A = P(e * (len - o), -hw * e, gy), B = P(e * (len - o), hw * e, gy), T = P(e * (len - o), 0, y0 + rise), n = N(e, 0, 0); if (heightAt(P(e * (len - o + .5), 0, 0)[0], P(e * (len - o + .5), 0, 0)[2]) >= 5) continue;
@@ -112,7 +114,7 @@ export function buildWorld(scene) {
   };
   const planks2 = (P, a, b, s, y0, y1, n, len, k) => on('planks').quad(P(b, s, y0), P(a, s, y0), P(a, 0, y1), P(b, 0, y1), n, [[0, 0], [len, 0], [len, k / 1.8], [0, k / 1.8]], [.3, .26, .23]);
 
-  const ghost = (a, b) => clamp(a * 7 + b * 13, 0, 1e9), trees = [], lamps = [], sill = .72;
+  const ghost = (a, b) => clamp(a * 7 + b * 13, 0, 1e9), trees = [], lamps = [], glows = [], sill = .72; let nr = 0;
   for (const [x, z, w, d, kind, v = 0] of rects) {
     const h = KINDS[kind], cx = x + w / 2, cz = z + d / 2, X = w >= d, L = Math.max(w, d), T = M4(cx, 0, cz, X ? 0 : Math.PI / 2);
     const open2 = kind === 'house' && HOUSES.find(q => q.x === x && q.z === z);
@@ -123,13 +125,13 @@ export function buildWorld(scene) {
       if (barn) sides(x, z, w, d, (a, b, l, n) => { if (open(a, b, n)) for (const [y0, y1, c0, c1] of [[sill, 4, .85, 1], [4, h, 1, .6]]) on('planks').quad([a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], n, [[0, y0 / 1.8], [l / 1.8, y0 / 1.8], [l / 1.8, y1 / 1.8], [0, y1 / 1.8]], [.62, .52, .45].map(c => c * c1), [.62, .52, .45].map(c => c * c0)); });
       else { wall('plaster', x, z, w, d, 0, h, 3.2, pc); wall('stone', x - .05, z - .05, w + .1, d + .1, 0, sill, 2.2, [.66, .64, .62]); }
       sides(x, z, w, d, (a, b, l, n) => {
-        if (!open(a, b, n)) { q += Math.max(1, Math.round(l / 4)); return; } const F = frameOf(a, b, l, n), seg = Math.max(1, Math.round(l / 4)), s = l / seg, bw = .2, dp = .055, doors = [];
-        const beam = (px, py, ww, hh, rot = 0, deep = dp) => on('wood').box(F.clone().multiply(new THREE.Matrix4().makeRotationZ(rot).setPosition(px, py, 0)), 0, 0, deep / 2, ww, hh, deep, wc, .8);
+        if (!open(a, b, n)) { q += Math.max(1, Math.round(l / 4)); return; } const F = frameOf(a, b, l, n), seg = Math.max(1, Math.round(l / 4)), s = l / seg, bw = .2, dp = .055, doors = [], used = new Set();
+        const beam = (px, py, ww, hh, rot = 0, deep = dp) => on('wood').bar(F.clone().multiply(new THREE.Matrix4().makeRotationZ(rot).setPosition(px, py, 0)), 0, 0, deep / 2, ww, hh, deep, wc, .8);
         const brace = (x0, y0, x1, y1) => beam((x0 + x1) / 2, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0), bw * .85, Math.atan2(y1 - y0, x1 - x0), dp * .85);
         if (!barn) { beam(l / 2, sill + .09, l, .2, 0, .08); beam(l / 2, 2.78, l, .24, 0, .075); beam(l / 2, h - .13, l, .24, 0, .07); }
         for (let i = 0; i <= seg; i++) beam(clamp(i * s, .11, l - .11), (h + sill) / 2, bw, h - sill, 0, barn ? .03 : dp + .008);
         for (let i = 0; i < seg; i++) {
-          const t = (l < 3 ? [1, 4] : barn ? [5, 6, 5, 0] : [0, 1, 3, 2, 4, 1, 3])[(q++ * 5) % (l < 3 ? 2 : barn ? 4 : 7)], m = (i + .5) * s, clear = heightAt(...[0, 1].map(k => lerp(a[k], b[k], m / l) + n[k * 2] * .5)) < 4, lit = (q * 7 + x) % 5 < 2; if (!clear) continue;
+          const t = (l < 3 ? [1, 4] : barn ? [5, 6, 5, 0] : [0, 1, 3, 2, 4, 1, 3])[(q++ * 5) % (l < 3 ? 2 : barn ? 4 : 7)], m = (i + .5) * s, clear = heightAt(...[0, 1].map(k => lerp(a[k], b[k], m / l) + n[k * 2] * .5)) < 4, lit = (q * 7 + x) % 5 < 2; if (!clear) { used.add(i); continue; } if (t === 0 || t === 3) used.add(i); // Fenster unten bleibt frei
           if (t === 0 || t === 4) { win(F, m, 3.2, .95, 1.15, lit, sc); if (t === 0) { win(F, m, 1.25, .95, 1.2, !lit && q % 3 === 0, sc); for (const e of [-1, 1]) beam(m + e * .98, 1.83, .14, 1.9); } else { brace(i * s + .2, 2.66, m - .5, .95); brace((i + 1) * s - .2, 2.66, m + .5, .95); beam(m, 1.8, bw * .8, 1.9); } }
           if (t === 1) { brace(i * s + .2, .95, m - .1, 2.66); brace((i + 1) * s - .2, .95, m + .1, 2.66); beam(m, 3.85, bw, 2); }
           if (t === 3) { for (const e of [-1, 1]) win(F, m + e * s * .23, 1.25, .8, 1.15, e > 0 && lit, null); beam(m, 1.8, bw * .8, 1.9); brace(i * s + .2, 2.9, m - .5, 4.75); brace((i + 1) * s - .2, 2.9, m + .5, 4.75); beam(m, 3.85, bw * .8, 2); }
@@ -137,7 +139,9 @@ export function buildWorld(scene) {
           if (t === 5) win(F, m, 2.7, 1, .8, lit, null);
           if (t === 6) { door(F, m, 2.4, 2.75, '#4c4a3e', true); doors.push(m, m - .6, m + .6); }
         }
-        if (flat(a, b, n)) drift(a, b, l, n, doors);
+        if (!flat(a, b, n)) return; drift(a, b, l, n, doors); if (!barn) deco.pipe(on, F, .3, .25, h - .1);
+        for (const m of doors) if (!barn) { deco.lamp(on, F, m + .98, 2.05, glows); if (nr++ % 2) deco.wreath(on, F, m, 1.75, .075); if (nr % 3 === 0 && l > 6) deco.sign(on, F, m - 1.05, 2.9, nr); }
+        for (let i = 0; i < seg; i++) { const m = (i + .5) * s; if (doors.some(d => Math.abs(d - m) < 1.7) || used.has(i)) continue; const k = nr++ % 4; if (k === 0) deco.wood(on, F, m, Math.min(1.7, s * .5), pillow); else if (k === 1) deco.bench(on, F, m, pillow); else if (k === 2) deco.ski(on, F, m); else deco.tub(on, F, m, pillow); }
       });
       const r = roof(x, z, w, d, h);
       if (Math.min(w, d) > 4) { const p = r.P(r.len * R(.5, -.5), r.half * .45, r.top - .2), m = M4(...p); on('brick').box(m, 0, 0, 0, .8, 2.4, .8, [.8, .74, .7], 1.1).box(m, 0, 1.2, 0, .95, .18, .95, [.55, .5, .5], 1.1); pillow(0, 0, .95, .95, 1.29, .16, m); chimneys.push([p[0], p[1] + 1.5, p[2]]); }
@@ -161,7 +165,7 @@ export function buildWorld(scene) {
       for (let y = 0; y < 4; y++) for (let i = 0; i < 4 - (y % 2); i++) { const zz = -.37 + (i + (y % 2) / 2) * .247, l = L - .06 - R(.12), o = R(.05, -.05); on('bark').cyl(T, o, .125 + y * .225, zz, .122, .118, l, [.9, .82, .75], 12, .7, 0, Math.PI / 2); on('wood').cyl(T, o, .125 + y * .225, zz, .1, .1, l + .008, '#b08a5c', 12, .4, 0, Math.PI / 2); }
       pillow(0, 0, L - .08, .86, .93, .12, T);
     } else if (kind === 'sacks') {
-      const g = new THREE.SphereGeometry(1, 14, 10), p = g.attributes.position, f = q => Math.sign(q) * Math.abs(q) ** .55; for (let i = 0; i < p.count; i++) p.setXYZ(i, f(p.getX(i)) * .25, f(p.getY(i)) * .125, f(p.getZ(i)) * .25); g.computeVertexNormals();
+      const g = new THREE.SphereGeometry(1, LOW ? 8 : 14, LOW ? 6 : 10), p = g.attributes.position, f = q => Math.sign(q) * Math.abs(q) ** .55; for (let i = 0; i < p.count; i++) p.setXYZ(i, f(p.getX(i)) * .25, f(p.getY(i)) * .125, f(p.getZ(i)) * .25); g.computeVertexNormals();
       for (let y = 0; y < 4; y++) for (let i = 0; i < L * 2 - (y % 2); i++) for (const e of [-.25, .25]) on('sack').add(g, T.clone().multiply(M4(-L / 2 + .25 + i * .5 + (y % 2) * .25, .125 + y * .236, e, R(.12, -.12), 0, R(.05, -.05))), ['#8f8266', '#7d7156', '#9a8c6e'][(i + y) % 3], .6); pillow(0, 0, L - .1, .9, .93, .09, T);
     } else if (kind === 'snow') {
       const G = on('snow'), q = new THREE.Vector3(); G.grid(16, 12, (u, a) => { const s = 2 * u - 1, c = 1 - 2 * a, e = Math.max(0, 1 - Math.hypot(Math.abs(s) ** 1.6, Math.abs(c) ** 1.6)); q.set(s * L * .66, 1.12 * step(0, .75, e) * (.8 + .4 * noise(s * 3 + x, c * 3 + z)), c * .72).applyMatrix4(T); return [q.x, q.y - .02, q.z]; }, [1, 1, 1], 2.4);
@@ -170,51 +174,35 @@ export function buildWorld(scene) {
       ring(m, 1.21, 1.18, 1.5, .07); for (let i = 0; i < 4; i++) { const a = i * 1.571 + .8; if (heightAt(cx + Math.cos(a) * 2.2, cz + Math.sin(a) * 2.2) === 0) pillow(cx + Math.cos(a) * 1.5, cz + Math.sin(a) * 1.5, 1.2, 1.2, 0, .14); }
       if (v) { on('stone').cyl(m, 0, 1.9, 0, .22, .36, 1.5, st, 16, 2).cyl(m, 0, 2.72, 0, .8, .25, .24, st, 20, 2).cyl(m, 0, 3, 0, .1, .2, .5, st, 12, 2); pillow(0, 0, 1.35, 1.35, 2.82, .14, m); for (let i = 0; i < 22; i++) { const a = i * .2856, l = R(.75, .2); on('ice').cyl(m, Math.cos(a) * .79, 2.68 - l / 2, Math.sin(a) * .79, .03, .004, l, [1, 1, 1], 5); } }
       else { for (const s of [-1.15, 1.15]) on('wood').box(m, s, 2, 0, .16, 2.6, .16, WOOD[1], .8); on('wood').cyl(m, 0, 2.45, 0, .1, .1, 2.3, WOOD[2], 10, .8, 0, Math.PI / 2).cyl(m, 0, 1.72, .06, .17, .14, .3, WOOD[0], 14, .8); on('iron').cyl(m, 0, 2.15, .06, .012, .012, .7, '#3a3a3e', 6); for (const s of [1, -1]) { const r = m.clone().multiply(M4(0, 3.3, .5 * s, 0, .6 * s)); on('planks').box(r, 0, 0, 0, 3, .06, 1.25, [.5, .4, .33], 1.8); pillow(0, 0, 3.05, 1.28, .03, .2, r); } }
-    } else if (kind === 'car' || kind === 'van') vehicle(T, L - .1, kind === 'van', v);
+    } else if (kind === 'car' || kind === 'van') vehicle(on, T, L - .12, kind === 'van', v);
     else if (kind === 'tree') { trees.push([cx, cz, v ? 1.35 : 1.1]); if (v) for (let i = 0; i < 90; i++) { const y = R(7.6, 1.7), r = (9.4 - y) * .285, a = i * 2.4; on('bulb').add(new THREE.SphereGeometry(.045, 6, 5), M4(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r), ['#ffc766', '#ffb040', '#ffd890'][i % 3]); } }
     else { wall('stone', x, z, w, d, 0, h, 2.2, [.86, .83, .78]); on('pave').quad([x, h, z + d], [x + w, h, z + d], [x + w, h, z], [x, h, z], [0, 1, 0], [[x / 2.6, -(z + d) / 2.6], [(x + w) / 2.6, -(z + d) / 2.6], [(x + w) / 2.6, -z / 2.6], [x / 2.6, -z / 2.6]], [.95, .97, 1]); }
   }
   function door(F, x, w, h, c, big) {
-    const n = big ? 2 : 1; for (let i = 0; i < n; i++) { const ww = w / n - .02, px = x + (i - (n - 1) / 2) * (w / n), m = F.clone().multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(px, h / 2 + .06, 0)); on('planks').box(m, 0, 0, .03, h, ww, .06, c, 1.5); for (const y of big ? [.4, h - .4] : [.35, h - .4]) on(big ? 'planks' : 'iron').box(F, px, y, .075, ww * .92, big ? .18 : .06, .03, big ? c : '#25262a', 1.5); }
-    on('iron').box(F, x + (big ? .12 : w * .38), 1.1, .1, .035, .2, .05, '#8b8478'); on('stone').box(F, x, .06, .2, w + .3, .12, .42, [.8, .78, .75], 2.2); if (!big) on('planks').box(F, x, h * .72, .066, w * .5, .5, .01, '#1c2026', 1);
+    const n = big ? 2 : 1, at2 = (X, Y, Z) => F.clone().multiply(M4(X, Y, Z)); for (let i = 0; i < n; i++) { const ww = w / n - .02, px = x + (i - (n - 1) / 2) * (w / n), m = at2(px, h / 2 + .06, 0).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)); on('planks').box(m, 0, 0, .03, h, ww, .06, c, 1.5);
+      if (big) { for (const y of [.35, h - .35]) on('planks').box(F, px, y, .075, ww * .94, .17, .035, c, 1.5); on('planks').box(at2(px, h / 2 + .03, .072).multiply(new THREE.Matrix4().makeRotationZ((i ? -1 : 1) * Math.atan2(h - .9, ww * .8))), 0, 0, 0, Math.hypot(h - .9, ww * .8), .13, .03, c, 1.5); for (const y of [.35, h - .35]) on('iron').box(F, px + (i ? 1 : -1) * ww * .3, y, .1, ww * .4, .05, .012, '#2a2c31'); }
+      else { for (const [y, hh] of [[.62, .74], [1.62, .68]]) for (const q of [-1, 1]) { on('planks').box(F, px + q * ww * .23, y, .066, ww * .36, hh, .015, c, 1.5).box(F, px + q * ww * .23, y, .078, ww * .27, hh - .12, .015, c, 1.5); } for (const y of [.4, h - .35]) on('iron').box(F, px - ww * .28, y, .09, ww * .42, .045, .012, '#26282d'); } }
+    const hx = x + (big ? .12 : w * .4); on('iron').box(F, hx, 1.08, .085, .055, .24, .012, '#4b4740').cyl(F, hx, 1.13, .12, .012, .012, .07, '#c0a869', 8, 1, Math.PI / 2).cyl(F, hx - .05, 1.13, .15, .012, .012, .12, '#c0a869', 8, 1, 0, Math.PI / 2); on('stone').box(F, x, .06, .2, w + .3, .12, .42, [.8, .78, .75], 2.2); if (!big) on('dark').box(F, x, .125, .22, w * .75, .015, .3, '#3a2c20');
   }
   function arch(F, x, y, w, h) {
     const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, h - w / 2); s.absarc(0, h - w / 2, w / 2, 0, Math.PI); s.lineTo(-w / 2, 0); const o = s.clone(), g = new THREE.ShapeGeometry(s, 16), u = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, p.getX(i) / w + .5, p.getY(i) / h); on('stained').add(g, F.clone().multiply(M4(x, y, .03)), [1, 1, 1], 1, false);
     const f = new THREE.Shape(); const b = .16; f.moveTo(-w / 2 - b, -b); f.lineTo(w / 2 + b, -b); f.lineTo(w / 2 + b, h - w / 2); f.absarc(0, h - w / 2, w / 2 + b, 0, Math.PI); f.lineTo(-w / 2 - b, -b); f.holes.push(o); on('stone').add(new THREE.ExtrudeGeometry(f, { depth: .12, bevelEnabled: false, curveSegments: 16 }), F.clone().multiply(M4(x, y, 0)), [1.15, 1.1, 1.0], 2.4); pillow(x, .08, w + .3, .16, y - .0, .08, F);
     for (const q of [-.17, .17]) on('iron').box(F, x + q * w, y + h * .46, .04, .025, h * .92, .02, '#202126'); for (let i = 1; i < 6; i++) on('iron').box(F, x, y + i * h / 6.4, .04, w, .02, .02, '#202126');
   }
-  function crate(m, h, c) {
-    const a = .485, y = h / 2; c = c.map(v => v * R(1.08, .9)); on('planks').box(m, 0, y, 0, .93, h - .05, .93, c.map(v => v * .86), 1.35); const e = c.map(v => v * .98);
-    for (const s of [-1, 1]) for (const t of [-1, 1]) { on('wood').box(m, s * (a - .045), y, t * (a - .045), .1, h - .012, .1, e, .9); for (const q of [.055, h - .055]) { on('wood').box(m, 0, q, t * (a - .04), .8, .1, .085, e, .9).box(m, s * (a - .04), q, 0, .085, .1, .8, e, .9); } }
-    for (const [r, s] of [[0, 1], [Math.PI, 1], [Math.PI / 2, -1], [-Math.PI / 2, -1]]) on('wood').box(m.clone().multiply(M4(0, y, 0, r)).multiply(new THREE.Matrix4().makeRotationZ(s * Math.atan2(h - .2, .8)).setPosition(0, 0, a - .035)), 0, 0, 0, Math.hypot(.72, h - .28), .085, .04, e, .9);
+  function crate(m, h, c, dry) { const A = dry ? 'floor' : 'planks', B = dry ? 'beam' : 'wood';
+    const a = .485, y = h / 2; c = c.map(v => v * R(1.08, .9)); on(A).box(m, 0, y, 0, .93, h - .05, .93, c.map(v => v * .86), 1.35); const e = c.map(v => v * .98);
+    for (const s of [-1, 1]) for (const t of [-1, 1]) { on(B).box(m, s * (a - .045), y, t * (a - .045), .1, h - .012, .1, e, .9); for (const q of [.055, h - .055]) { on(B).box(m, 0, q, t * (a - .04), .8, .1, .085, e, .9).box(m, s * (a - .04), q, 0, .085, .1, .8, e, .9); } }
+    for (const [r, s] of [[0, 1], [Math.PI, 1], [Math.PI / 2, -1], [-Math.PI / 2, -1]]) on(B).box(m.clone().multiply(M4(0, y, 0, r)).multiply(new THREE.Matrix4().makeRotationZ(s * Math.atan2(h - .2, .8)).setPosition(0, 0, a - .035)), 0, 0, 0, Math.hypot(.72, h - .28), .085, .04, e, .9);
   }
   function ring(m, y, r0, r1, h) { const q = new THREE.Vector3(); on('snow').grid(40, 5, (u, v) => { const a = -u * 6.2832, r = lerp(r1 + .02, r0, v), e = 1 - Math.abs(2 * v - 1) ** 4; q.set(Math.cos(a) * r, y + h * e * (.5 + noise(Math.cos(a) * 3, Math.sin(a) * 3 + 9)), Math.sin(a) * r).applyMatrix4(m); return [q.x, q.y, q.z]; }, [1, 1, 1], 2.4); }
-  // Fahrzeuge: Seitenlinie mit Radkästen, in die Breite gezogen, Front zeigt nach -x
-  function vehicle(T, l, van, v) {
-    const c = van ? ['#a9b0b8', '#b88a2c'][v] : ['#6d1f1c', '#2f4a66', '#3c4f40'][v], f = -l / 2, b = l / 2, wx = [f + l * .19, b - l * .2], wr = van ? .37 : .33, wd = van ? 1.86 : 1.74, ex = (P, w, bev, k = 0) => { const g = new THREE.ExtrudeGeometry(P, { depth: w - 2 * bev, bevelThickness: bev, bevelSize: bev, bevelOffset: -bev, bevelSegments: 3, curveSegments: 14 }); g.translate(0, 0, -(w - 2 * bev) / 2); if (k) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * (1 - k * Math.max(0, p.getY(i) - .82))); g.computeVertexNormals(); } return g; };
-    const poly = P => { const s = new THREE.Shape(); P.forEach((p, i) => p.length > 2 ? s.quadraticCurveTo(...p) : i ? s.lineTo(...p) : s.moveTo(...p)); return s; };
-    const under = s => { s.lineTo(wx[1] + wr + .06, .28); s.absarc(wx[1], .36, wr + .07, -.2, Math.PI + .2, false); s.lineTo(wx[0] + wr + .06, .28); s.absarc(wx[0], .36, wr + .07, -.2, Math.PI + .2, false); return s; };
-    if (van) {
-      on('paint').add(ex(under(poly([[f + .02, .3], [f, .85], [f + .08, 1.1], [f + .62, 1.95], [f + .75, 2.12, f + 1, 2.14], [b - .12, 2.16], [b, 2.14, b, 2.0], [b, .32]])), wd, .07), T, c);
-      const g = T.clone(); on('glass').add(ex(poly([[f + .13, 1.2], [f + .56, 1.9], [f + .62, 1.9], [f + .62, 1.2]]), wd - .24, .01), g.clone().multiply(M4(-.035, .01, 0)), [1, 1, 1]); for (const s of [-1, 1]) on('glass').add(new THREE.ShapeGeometry(poly([[f + .32, 1.2], [f + .7, 1.85], [f + 1.25, 1.85], [f + 1.25, 1.2]])), T.clone().multiply(M4(0, 0, s * (wd / 2 + .004), 0)).multiply(s < 0 ? new THREE.Matrix4().makeScale(1, 1, -1) : new THREE.Matrix4()), [1, 1, 1]);
-      for (const s of [-1, 1]) { for (const q of [f + 1.38, f + 1.42 + l * .3]) on('dark').box(T, q, 1.22, s * wd / 2, .012, 1.65, .012, '#14151a'); on('dark').box(T, f + 1.42 + l * .15, 1.1, s * wd / 2, l * .3, .012, .012, '#14151a').box(T, 0, .55, s * wd / 2, l * .5, .1, .03, '#1d1e22'); }
-      pillow(.35, 0, l - 1.15, wd - .08, 2.13, .15, T);
-    } else {
-      on('paint').add(ex(under(poly([[f + .03, .3], [f, .62], [f + .06, .76, f + .25, .78], [f + l * .27, .88], [b - l * .15, .92], [b - .05, .86, b, .7], [b - .01, .34]])), wd, .07), T, c);
-      const g0 = f + l * .25, g1 = b - l * .1; on('glass').add(ex(poly([[g0, .86], [g0 + .55, 1.34], [g0 + .7, 1.38], [g1 - .62, 1.38], [g1 - .48, 1.35], [g1, .9]]), wd - .1, .04, .38), T, [1, 1, 1]); on('paint').add(ex(poly([[g0 + .58, 1.355], [g0 + .75, 1.42], [g1 - .7, 1.42], [g1 - .52, 1.36]]), wd - .2, .03, .38), T, c);
-      for (const s of [-1, 1]) { const zt = s * (wd / 2 - .08), P = (x0, x1, lean) => on('paint').box(T.clone().multiply(M4((x0 + x1) / 2, 1.12, zt * .955, 0, -s * .33, 0)).multiply(new THREE.Matrix4().makeRotationZ(-lean)), 0, 0, 0, .07, .58, .035, c); P(g0 + .05, g0 + .6, .82); P((g0 + g1) / 2 + .05, (g0 + g1) / 2 + .05, 0); P(g1 - .5, g1 - .02, -.72); for (const q of [g0 + .5, (g0 + g1) / 2 + .05]) on('dark').box(T, q, .62, s * (wd / 2 + .001), .01, .5, .01, '#101116'); on('dark').box(T, (g0 + g1) / 2 - .15, .76, s * (wd / 2 + .01), .16, .025, .025, '#a8adb5').box(T, g0 + .32, .98, s * (wd / 2 + .06), .1, .12, .18, '#17181c'); }
-      pillow((g0 + g1) / 2 + .03, 0, g1 - g0 - 1.2, wd - .3, 1.4, .1, T); pillow(f + l * .14, 0, l * .19, wd - .22, .83, .06, T); pillow(b - l * .06, 0, l * .08, wd - .3, .9, .06, T);
-    }
-    on('dark').box(T, f - .01, .42, 0, .12, .18, wd - .1, '#1b1c20').box(T, b + .01, .45, 0, .12, .18, wd - .1, '#1b1c20').box(T, 0, .3, 0, l - 1.1, .16, wd - .3, '#0e0f12').box(T, f - .012, .62, 0, .04, .14, wd * .4, '#121317').box(T, b + .07, .5, 0, .01, .11, .5, '#cfd2d6').box(T, f - .075, .45, 0, .01, .11, .5, '#cfd2d6');
-    for (const s of [-1, 1]) { on('lamp').box(T, f + .015, van ? .82 : .66, s * (wd / 2 - .24), .06, .14, .3, '#dfe4ea').box(T, b - .015, van ? .95 : .72, s * (wd / 2 - .17), .06, van ? .34 : .14, .2, '#6e1410'); for (const a of wx) { on('dark').cyl(T, a, wr, s * (wd / 2 - .12), wr, wr, .22, '#131417', 26, 1, Math.PI / 2); on('iron').cyl(T, a, wr, s * (wd / 2 - .1), wr * .62, wr * .62, .2, '#7c828b', 20, 1, Math.PI / 2).cyl(T, a, wr, s * (wd / 2 - .09), wr * .2, wr * .2, .2, '#3a3d44', 12, 1, Math.PI / 2); for (let i = 0; i < 5; i++) on('dark').box(T.clone().multiply(new THREE.Matrix4().makeRotationZ(i * 1.2566).setPosition(a, wr, s * (wd / 2 + .003))), 0, wr * .42, 0, .05, .1, .005, '#1a1b1f'); } }
-  }
   // Geländer der Terrasse, Laternen
   for (let i = 0; i < 5; i++) on('wood').box(null, 57.1 + i * 1.45, 1.85, 44.1, .09, .5, .09, WOOD[1], .8); on('wood').box(null, 60, 2.1, 44.1, 5.9, .07, .1, WOOD[1], .8);
-  const glows = [];
+  const xx = 0;
   for (const [x, z] of [[9.4, 24], [24.4, 28.5], [38.6, 25.4], [51.4, 29.4], [33.5, 41.4], [41, 35.4], [56.4, 35.5], [63.4, 14.3], [50.7, 7.3], [29.6, 10.4], [24, 11.5], [70.6, 30], [21.5, 28.6]]) {
     const m = M4(x, 0, z), i = on('iron'), c = '#1c1e22'; i.cyl(m, 0, .25, 0, .06, .11, .5, c, 10).cyl(m, 0, 1.9, 0, .035, .05, 3.3, c, 10).cyl(m, 0, .54, 0, .08, .08, .06, c, 10).cyl(m, 0, 3.5, 0, .1, .04, .12, c, 8).cyl(m, 0, 4.08, 0, .03, .22, .2, c, 6).cyl(m, 0, 4.22, 0, .015, .03, .12, c, 6); for (let k = 0; k < 6; k++) { const a = k * 1.047; i.cyl(m, Math.cos(a) * .15, 3.78, Math.sin(a) * .15, .009, .008, .42, c, 4); } on('bulb').cyl(m, 0, 3.76, 0, .075, .055, .26, '#ffc070', 8); on('pane').cyl(m, 0, 3.77, 0, .145, .115, .4, [1, 1, 1], 6); pillow(0, 0, .34, .34, 4.1, .07, m); glows.push([x, 3.76, z]);
   }
 
+  for (const [a, b, sag, l] of [[[41, 4.6, 35.05], [54.5, 6.6, 35.5], .5, 1], [[46, 4.6, 35.05], [51.5, 3.2, 40.5], .35, 1], [[56, 4.4, 34.95], [54.5, 6.6, 35.5], .15, 1], [[14, 4.6, 22.05], [14, 4.4, 28.95], .55, 1], [[30, 4.4, 22.05], [28, 4.6, 28.95], .5, 1], [[44, 4.4, 25.05], [44, 4.6, 29.95], .4, 1], [[60, 4.6, 22.05], [59, 4.4, 29.95], .6, 1], [[24, 4.5, 41.05], [22, 4.5, 46.95], .5, 1], [[21.05, 4.7, 32], [24.95, 4.7, 32.5], .35, 0], [[21.05, 4.5, 38], [24.95, 4.6, 37], .3, 0], [[56, 4.6, 7.05], [57, 4.6, 13.95], .5, 1], [[20, 4.7, 3.05], [18, 4.8, 10.95], .5, 0], [[34, 4.6, 34], [38.95, 4.7, 33], .35, 0]]) garland(on, a, b, sag, l);
   glows.push(...lamps);
 
   // ---- Materialien und Netze ----
@@ -224,12 +212,18 @@ export function buildWorld(scene) {
   const glow = `vec3 ld; float lg = 0.; ${lamps.map(q => `ld = vec3(${q.map(v => v.toFixed(2))}) - vWp; if (ld.y > -.2 && ld.y < 2.6) lg += 1. / (1. + dot(ld, ld) * .3);`).join(' ')} diffuseColor.rgb *= 1. + vec3(1.5, .95, .42) * lg;`;
   const mats = {
     inner: () => stuff('putz', { rough: .95, bump: .9, vary: .3, extra: glow }), floor: () => stuff('bretter', { rough: .72, bump: 1.2, vary: .3, extra: glow }), beam: () => stuff('balken', { rough: .82, bump: 1.4, vary: .22, extra: glow }), // innen, ohne Schnee
-    plaster: () => stuff('putz', { rough: .95, bump: 1.3, vary: .28 }), stone: () => stuff('stein', { color: 0xd2d2d6, rough: .9, bump: 1.4, snow: .45, vary: .3 }), wood: () => stuff('balken', { rough: .82, bump: 1.6, vary: .22, snow: .2 }), planks: () => stuff('bretter', { rough: .85, bump: 1.4, vary: .22, snow: .3 }), brick: () => stuff('ziegel', { rough: .92, bump: 0, snow: .35 }),
+    plaster: () => stuff('putz', { rough: .95, bump: 1.3, vary: .28, uniforms: { brk: { value: photo('ziegel') } }, head: 'uniform sampler2D brk;\n', extra: `
+ vec2 pu = vec2(vWp.x + vWp.z, vWp.y); float w1 = fb(pu * .5 + 3.), w2 = fb(pu * 2.3 + 11.), low = 1. - smoothstep(.75, 2.2, pu.y);
+ float dm = w1 + low * .17 + (w2 - .5) * .22, ex = smoothstep(.765, .78, dm); vec3 bk = texture2D(brk, pu / 1.05).rgb * (.7 + w2 * .6); bk = mix(vec3(dot(bk, vec3(.4))), bk, .55) * vec3(.95, .86, .80);
+ diffuseColor.rgb *= 1. - .42 * smoothstep(.72, .77, dm) * (1. - ex); diffuseColor.rgb = mix(diffuseColor.rgb, bk, ex);
+ float run = pow(vn(vec2(pu.x * 7., pu.y * .3)), 3.) * vn(vec2(pu.x * 1.1, pu.y * .8 + 5.)); diffuseColor.rgb *= 1. - .55 * run; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.55, .58, .52), low * smoothstep(.35, .75, w1 + low * .25));
+ float cr = abs(vn(pu * 1.7 + w2 * 1.2) - .5); diffuseColor.rgb *= 1. - .28 * smoothstep(.009, .0, cr) * smoothstep(.6, .72, vn(pu * .6 + 40.));` }), stone: () => stuff('stein', { color: 0xd2d2d6, rough: .9, bump: 1.4, snow: .45, vary: .3 }), wood: () => stuff('balken', { rough: .82, bump: 1.6, vary: .22, snow: .2, extra: 'float gr = vn(vec2(vWp.x + vWp.z, vWp.y) * 3.1) * .6 + vn(vec2(vWp.x + vWp.z, vWp.y) * 11.) * .4; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.33))) * vec3(1.35, 1.34, 1.3), smoothstep(.42, .75, gr) * .6);' }), planks: () => stuff('bretter', { rough: .85, bump: 1.4, vary: .22, snow: .3 }), brick: () => stuff('ziegel', { rough: .92, bump: 0, snow: .35 }),
     snow: () => stuff('schnee', { rough: .78, bump: 1.1, vary: .06, color: new THREE.Color(1.55, 1.62, 1.74) }), pave: () => stuff('pflaster', { rough: .8, snow: .72, vary: .25 }), bark: () => stuff('rinde', { rough: .95, bump: 0, vary: .2 }), slate: () => std({ color: 0x3a4048, roughness: .7 }, { snow: 0, vary: .4, extra: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8,.85,.92), smoothstep(.4,.6, fb(vec2(atan(vWp.x-48., vWp.z-3.5)*2.2, vWp.y*.9))) * .85);' }),
-    paint: () => std({ roughness: .34, metalness: .35, envMapIntensity: 1.2 }, { snow: .3, vary: .12, extra: 'float dirt = smoothstep(.95, .25, vWp.y + (fb(vWp.xz*3.+vWp.y*2.)-.5)*.6); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.36,.37,.39), dirt * .5);' }), dark: () => std({ roughness: .8 }, { snow: .1 }), lamp: () => std({ roughness: .15, metalness: .1 }), iron: () => std({ roughness: .5, metalness: .65 }, { snow: .1 }), sack: () => std({ roughness: .98 }, { snow: .3, vary: .4, extra: 'diffuseColor.rgb *= .86 + .28 * vn(vec2(vWp.x + vWp.z, vWp.y) * 60.);' }),
+    cloth: () => std({ roughness: .96, side: THREE.DoubleSide }, { vary: .12, extra: 'vec3 tq = abs(vWn); vec2 cw = (tq.y > .6 ? vWp.xz : vec2(vWp.x + vWp.z, vWp.y)) * 420.; diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.33))), diffuseColor.rgb, .8) * (.84 + .28 * vn(cw));' + glow }), tile: () => std({ roughness: .22, metalness: .05 }, { vary: .1, extra: glow }),
+    paint: () => std({ roughness: .3, metalness: .25, envMapIntensity: 1.25 }, { snow: .12, vary: .12, extra: 'float dirt = smoothstep(.95, .25, vWp.y + (fb(vWp.xz*3.+vWp.y*2.)-.5)*.6); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.20,.20,.205), dirt * .45);' }), dark: () => std({ roughness: .8 }, { snow: .1 }), lamp: () => std({ roughness: .15, metalness: .1 }), iron: () => std({ roughness: .5, metalness: .65 }, { snow: .1 }), sack: () => std({ roughness: .98 }, { snow: .3, vary: .4, extra: 'diffuseColor.rgb *= .86 + .28 * vn(vec2(vWp.x + vWp.z, vWp.y) * 60.);' }),
     glass: () => new THREE.MeshStandardMaterial({ color: 0x0d1218, roughness: .06, metalness: .55, envMapIntensity: 1.35 }), lit: () => litM(pane(false)), stained: () => litM(pane(true)), bulb: () => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), pane: () => new THREE.MeshStandardMaterial({ color: 0xffd9a0, transparent: true, opacity: .22, roughness: .1, depthWrite: false }), ice: () => new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xc4dcf2, roughness: .08, metalness: .1, transparent: true, opacity: .62, envMapIntensity: 1.4 }),
   };
-  for (const k in Q) if (Q[k].p.length) add(Q[k].mesh(mats[k](), !['lit', 'glass', 'stained', 'bulb', 'pane', 'ice'].includes(k)));
+  for (const k in Q) if (Q[k].p.length) add(Q[k].mesh(mats[k](), !['lit', 'glass', 'stained', 'bulb', 'pane', 'ice'].includes(k))).name = k;
 
   const gm = new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2).translate(W / 2, 0, D / 2), gu = gm.attributes.uv, gp = gm.attributes.position; for (let i = 0; i < gu.count; i++) gu.setXY(i, gp.getX(i) / 3.1, -gp.getZ(i) / 3.1); const ground = new THREE.Mesh(gm, groundMaterial(info)); ground.receiveShadow = true; add(ground);
   const [LG, H] = land(), lm = LG.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), { vary: .14, extra: 'float hi = smoothstep(14., 50., vWp.y), rk = smoothstep(.12, -.10, vWn.y - .66 + (fb(vWp.xz * .11 + vWp.y * .04) - .5) * .75 + (fb(vWp.xz * .5) - .5) * .25) * hi; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.13,.145,.175) * (.6 + fb(vWp.xy * .3)), rk);' }), false); add(lm);

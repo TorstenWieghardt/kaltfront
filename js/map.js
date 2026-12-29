@@ -58,32 +58,34 @@ for (const [x, z, w, d, k] of rects)
   for (let j = z; j < z + d; j++) for (let i = x; i < x + w; i++) { H[j * W + i] = Math.max(H[j * W + i], KINDS[k]); if (k === 'border') SOLID[j * W + i] = 1; }
 
 // ---- Begehbare Häuser: Erdgeschoss (g) und erster Stock (u) als Grundriss, eine Stelle je Quadratmeter ----
-// # Wand, W Fenster ohne Glas, D offene Tür, 1-6 Treppenstufen, C Kiste, . Boden, Leerzeichen offen (über der Treppe)
+// # Wand, W Fenster ohne Glas, D offene Tür, 1-6 Treppenstufen, . Boden, Leerzeichen offen (über der Treppe)
+// Möbel sind fest wie Kisten: C Kiste oder Werkbank, K Kommode, O Ofen, S Schrank, B halbes Bett. Zahl = Höhe in m
+export const FURN = { C: 1, K: 1, O: 1, S: 2, B: .5 };
 export const UP = 2.7, ROOF = 5;
 export const HOUSES = [
   { x: 39, z: 30, w: 12, d: 5, name: 'Haus am Markt',
-    g: ['#W########D#', '#.123456...#', 'W..........W', '#.....C....#', '##D##WW##W##'],
-    u: ['#W##WW##WW##', '#.      ...#', 'W..........W', '#..........#', '#WW##WW##WW#'] },
+    g: ['#W########D#', '#.123456..S#', 'W..........W', '#O....C...K#', '##D##WW##W##'],
+    u: ['#W##WW##WW##', '#.      ..S#', 'W..........W', '#..BB...K..#', '#WW##WW##WW#'] },
   { x: 52, z: 14, w: 11, d: 8, name: 'Haus an der Kirche',
-    g: ['#W#####W#D#', '#.123456..#', 'W.........W', '#.........#', '#....CC...#', '#.........W', '#.........#', '#WW#D##WW##'],
-    u: ['#WW#WW#WW##', '#.      ..#', 'W.........W', '#.........W', '#.........#', '#.........W', '#.........W', '##WW#WW#WW#'] },
+    g: ['#W#####W#D#', '#.123456..#', 'W.........W', '#........S#', '#....CC...#', '#.........W', '#........K#', '#WW#D##WW##'],
+    u: ['#WW#WW#WW##', '#.      ..#', 'W.........W', '#.........W', '#B.......S#', '#B........W', '#...K.....W', '##WW#WW#WW#'] },
   { x: 25, z: 29, w: 8, d: 12, name: 'Haus am Durchgang',
-    g: ['##D##WW#', 'W......W', '#1.....#', '#2.....W', '#3.....W', '#4.....D', '#5..C..#', '#6.....#', '#......W', '#......#', 'D......W', '##WW#W##'],
-    u: ['#WW##WW#', 'W......W', '# .....W', '# .....#', '# .....W', '# .....W', '# .....#', '# .....#', 'W......W', 'W......W', '#......#', '#WW##WW#'] },
+    g: ['##D##WW#', 'W......W', '#1.....#', '#2.....W', '#3.....W', '#4.....D', '#5..C.K#', '#6.....#', '#......W', '#S....O#', 'D......W', '##WW#W##'],
+    u: ['#WW##WW#', 'W......W', '# .....W', '# ....S#', '# .....W', '# .....W', '# ....B#', '# ....B#', 'W......W', 'W......W', '#..K...#', '#WW##WW#'] },
   { x: 9, z: 11, w: 15, d: 11, name: 'Haus am Hohlweg',
-    g: ['##WW##D###WW###', '#.............#', 'W......#......W', 'W......#......W', '#......#......#', 'D.............W', '#......#......#', '#......#.C....#', '#......#......#', '#.123456......#', '#WW#######D#W##'],
-    u: ['#WW##WW##WW#WW#', '#.............#', 'W......#......W', 'W......#......W', '#.............#', 'W......#......W', '#......#......#', '#......#......#', '#.............#', '#.      ......#', '#WW#WW##WW##WW#'] },
+    g: ['##WW##D###WW###', '#S..K.......OS#', 'W......#......W', 'W......#......W', '#......#......#', 'D.............W', '#......#......#', '#......#.C....#', '#.S....#K.....#', '#.123456......#', '#WW#######D#W##'],
+    u: ['#WW##WW##WW#WW#', '#..BB.........#', 'W......#......W', 'W......#......W', '#K...........S#', 'W......#......W', '#......#.....B#', '#......#S....B#', '#.............#', '#.      ......#', '#WW#WW##WW##WW#'] },
 ];
 export const houseAt = (x, z) => HOUSES.find(h => x >= h.x && x < h.x + h.w && z >= h.z && z < h.z + h.d);
 // Woraus ist die Stelle? Im Haus: Boden, Decke, Treppe und Kisten aus Holz, der Rest verputzt
-export const indoorWood = (x, y, z, flat) => { const h = houseAt(x, z); return h ? flat || y < 2.5 && /[C1-6]/.test(h.g[Math.floor(z) - h.z][Math.floor(x) - h.x]) : null; };
+export const indoorWood = (x, y, z, flat) => { const h = houseAt(x, z); return h ? flat || /[CKSB1-6]/.test((y < 2.6 ? h.g : h.u)[Math.floor(z) - h.z][Math.floor(x) - h.x]) : null; };
 const inside = (x, z) => x >= 0 && z >= 0 && x < W && z < D;
 // Massive Abschnitte [unten, oben] je Zelle, nur dort, wo es mehrere Ebenen gibt. Überall sonst genügt H.
 export const SPAN = Array(W * D).fill(null), FLOOR2 = new Uint8Array(W * D);
 for (const h of HOUSES) for (let j = 0; j < h.d; j++) for (let i = 0; i < h.w; i++) {
   const g = h.g[j][i], u = h.u[j][i], c = (h.z + j) * W + h.x + i, L = [];
-  if (g === '#') L.push([0, 2.55]); if (g === 'W') L.push([0, 1], [2.35, 2.55]); if (g === 'D') L.push([2.3, 2.55]); if (g === 'C') L.push([0, 1]); if (g > '0' && g < '7') L.push([0, +g * .4]);
-  if (u !== ' ') L.push([2.55, UP]); if (u === '#') L.push([UP, ROOF]); if (u === 'W') L.push([UP, 3.5], [4.95, ROOF]); L.push([ROOF, 5.25]);
+  if (g === '#') L.push([0, 2.55]); if (g === 'W') L.push([0, 1], [2.35, 2.55]); if (g === 'D') L.push([2.3, 2.55]); if (FURN[g]) L.push([0, FURN[g]]); if (g > '0' && g < '7') L.push([0, +g * .4]);
+  if (u !== ' ') L.push([2.55, UP]); if (u === '#') L.push([UP, ROOF]); if (FURN[u]) L.push([UP, UP + FURN[u]]); if (u === 'W') L.push([UP, 3.5], [4.95, ROOF]); L.push([ROOF, 5.25]);
   const S = []; for (const [a, b] of L) S.length && S.at(-1)[1] >= a ? S.at(-1)[1] = b : S.push([a, b]);
   SPAN[c] = S; H[c] = 5.25; FLOOR2[c] = u === '.' ? 1 : 0;
 }
