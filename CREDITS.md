@@ -1,6 +1,11 @@
-# Herkunft der Bilder und Töne
+# Herkunft der Figuren, Bilder und Töne
 
 CC0 heißt frei ohne Bedingung, CC-BY verlangt die Nennung der Urheber. Alle Dateien sind zugeschnitten, umgerechnet und in der Lautstärke angeglichen.
+
+## Figuren (`figuren/`), MIT-Lizenz
+
+- Microsoft Rocketbox, Copyright (c) 2020 Microsoft, https://github.com/microsoft/Microsoft-Rocketbox: Körper `Police_Male_02` und `Male_Adult_05`. Lizenztext in `figuren/LICENSE-ROCKETBOX.md`. Umwandlung ins Webformat: https://github.com/ch-bas/rocketbox-threejs. Für das Spiel gekürzt, umgefärbt, Finger gebeugt und in ein eigenes Format gebracht. Dieses Projekt gehört nicht zu Microsoft und wird nicht von Microsoft unterstützt.
+- Quelle für Forschung: Gonzalez-Franco M. u. a. (2020), The Rocketbox Library and the Utility of Freely Available Rigged Avatars, Frontiers in Virtual Reality 1:561558.
 
 ## Bilder (`tex/`), alle CC0
 

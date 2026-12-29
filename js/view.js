@@ -7,7 +7,7 @@ import * as A from './art.js';
 import { Post } from './post.js';
 import { LOW, canvas, tex, photo, loaded } from './mat.js';
 import { buildWorld } from './world.js';
-import { soldier, hands } from './figur.js';
+import { soldier, hands, pose, people } from './soldat.js';
 import { gun, casing } from './guns.js';
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // Haltung je Waffe: Ort im Bild, Versatz der linken Hand am Vorderschaft
@@ -37,12 +37,12 @@ export class View {
       }` }));
     this.sky = sky; s.add(sky); this.level = LOW ? 0 : 1; this.post = null; s.environmentIntensity = 1;
     this.world = buildWorld(s);
-    this.ready = loaded().then(() => { const g = new THREE.Scene(), q = sky.clone(), snow = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12, 0, 6.3, 1.62, 1.6), new THREE.MeshBasicMaterial({ color: 0x8d9bb2, side: THREE.BackSide })); q.position.set(0, 0, 0); g.add(q, snow); const pm = new THREE.PMREMGenerator(r); s.environment = this.vs.environment = pm.fromScene(g, 0, .1, 1000).texture; pm.dispose(); this.warmUp(); });
+    this.ready = Promise.all([loaded(), people]).then(() => { const g = new THREE.Scene(), q = sky.clone(), snow = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12, 0, 6.3, 1.62, 1.6), new THREE.MeshBasicMaterial({ color: 0x8d9bb2, side: THREE.BackSide })); q.position.set(0, 0, 0); g.add(q, snow); const pm = new THREE.PMREMGenerator(r); s.environment = this.vs.environment = pm.fromScene(g, 0, .1, 1000).texture; pm.dispose(); this.warmUp(); });
     // Waffe in der Hand bekommt eine eigene Szene, damit sie nie in Wänden steckt
     const v = this.vs = new THREE.Scene(); this.vc = new THREE.PerspectiveCamera(56, 1, .01, 10);
     this.vsun = new THREE.DirectionalLight(0xffd2a0, 3); v.add(this.vsun, this.vsun.target); { const S = this.vsun.shadow; S.mapSize.setScalar(2048); Object.assign(S.camera, { left: -.75, right: .75, top: .75, bottom: -.75, near: .1, far: 6 }); S.bias = -.0006; S.normalBias = .004; this.vsun.target.position.set(.1, -.2, -.6); } v.environmentIntensity = 1.5; this.vflash = new THREE.PointLight(0xffb050, 0, 4); this.vflash.position.set(.1, 0, -1); v.add(this.vflash);
     this.arm = new THREE.Group(); v.add(this.arm);
-    this.models = WEAPONS.map((_, i) => gun(i)); this.sleeves = []; this.arm.rotation.order = 'YXZ';
+    this.models = WEAPONS.map((_, i) => gun(i, true)); this.sleeves = []; this.arm.rotation.order = 'YXZ';
     this.bursts = [0, 1, 2].map(() => tex(A.burstTex())); const flash = () => new THREE.SpriteMaterial({ map: this.bursts[0], blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     this.vmFlash = new THREE.Sprite(flash()); this.vmFlash.visible = false; v.add(this.vmFlash); this.newFlash = flash;
     this.light = new THREE.PointLight(0xffa040, 0, 14); s.add(this.light);
@@ -63,7 +63,7 @@ export class View {
   shots() {
     const r = this.r, w = 384, h = 144, t = new THREE.WebGLRenderTarget(w, h, { samples: 4 }), s = new THREE.Scene(), c = new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 4), px = new Uint8Array(w * h * 4), l = new THREE.DirectionalLight(0xfff0dd, 3.2), old = r.getClearColor(new THREE.Color()), oa = r.getClearAlpha();
     s.environment = this.scene.environment; s.environmentIntensity = 2.6; l.position.set(2, 3, 1); s.add(l); const out = WEAPONS.map((_, i) => {
-      const m = gun(i); s.add(m); const b = new THREE.Box3().setFromObject(m), q = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()), side = i !== C4, hw = Math.max((side ? z.z : z.x) / 2 * 1.04, z.y / 2 * 1.06 * w / h, i === 1 ? .15 : .06), hh = hw * h / w; Object.assign(c, { left: -hw, right: hw, top: hh, bottom: -hh }); c.updateProjectionMatrix(); c.position.copy(q); if (side) c.position.x += 2; else c.position.z += 2; c.lookAt(q);
+      const m = gun(i, true); s.add(m); const b = new THREE.Box3().setFromObject(m), q = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()), side = i !== C4, hw = Math.max((side ? z.z : z.x) / 2 * 1.04, z.y / 2 * 1.06 * w / h, i === 1 ? .15 : .06), hh = hw * h / w; Object.assign(c, { left: -hw, right: hw, top: hh, bottom: -hh }); c.updateProjectionMatrix(); c.position.copy(q); if (side) c.position.x += 2; else c.position.z += 2; c.lookAt(q);
       r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.render(s, c); r.readRenderTargetPixels(t, 0, 0, w, h, px); s.remove(m);
       return canvas(w, h, g => { const I = g.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = ((h - 1 - y) * w + x) * 4, o = (y * w + x) * 4, A = px[a + 3]; for (let k = 0; k < 3; k++) I.data[o + k] = A ? 255 * Math.min(1, px[a + k] / A) ** (1 / 2.2) : 0; I.data[o + 3] = A; } g.putImageData(I, 0, 0); }).toDataURL();
     }); r.setRenderTarget(null); r.setClearColor(old, oa); t.dispose(); return out;
@@ -197,22 +197,15 @@ export class View {
     v.a = a; r.visible = a !== me && !a.off; v.tag.visible = false; if (!r.visible) { v.fall = 0; return; }
     r.position.set(x, y, z); m.helmet.visible = !!a.helmet; const near = this.cam.position.distanceToSquared(r.position) < 900; if (v.near !== near) { v.near = near; r.traverse(q => { if (q.castShadow || q.userData.sh) { q.userData.sh = true; q.castShadow = near; } }); } // ferne Figuren ohne Schatten
     if (v.w !== a.w) { v.w = a.w; m.hold.clear(); m.hold.add(v.guns[a.w] ||= gun(a.w)); }
+    const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw), P = { dt, w: a.w, speed: a.speed || 0, fw: a.vx * fx + a.vz * fz, sd: a.vx * -fz + a.vz * fx, duck: clamp((1.62 - a.eye) / .5, 0, 1), air: v.air = lerp(v.air || 0, a.ground ? 0 : 1, Math.min(1, dt * 12)), pitch: a.pitch, since: game.time - a.lastShot, load: a.reloading > 0 ? 1 - a.reloading / WEAPONS[a.w].reload : 0, busy: a.busy };
     if (a.hp <= 0) {
-      v.fall = Math.min(1, v.fall + dt * 2.6); const k = v.fall ** 2, rel = (a.fallDir || 0) - a.yaw;
-      r.rotation.set(0, 0, 0); r.rotation.order = 'YXZ'; r.rotation.y = (a.fallDir || 0); r.rotation.x = k * 1.5; m.hips.rotation.y = -rel; m.hips.position.y = lerp(.92, .86, k);
-      const gy = heightAt(x, z, y + .3); r.position.y = Math.max(gy, y) + k * .13; m.L.up.rotation.set(k * .5, 0, -k * .25); m.L.low.rotation.x = -k * .9; m.R.up.rotation.set(-k * .15, 0, k * .2); m.R.low.rotation.x = -k * .2; m.aim.rotation.set(-k * .8, 0, k * .5); m.head.rotation.x = -k * .4; m.hold.visible = k < .4;
+      v.fall = Math.min(1, v.fall + dt * 1.9); const k = v.fall ** 2, rel = (a.fallDir || 0) - a.yaw, gy = heightAt(x, z, y + .3), hit = v.fall > .72 ? Math.sin((v.fall - .72) / .28 * Math.PI) * .05 : 0;
+      r.rotation.set(0, 0, 0); r.rotation.order = 'YXZ'; r.rotation.y = a.fallDir || 0; r.rotation.x = k * 1.53 - hit; m.body.rotation.y = -rel; r.position.y = Math.max(gy, y) + k * .12; m.hold.visible = k < .4; pose(m, { ...P, speed: 0, air: 0, dead: Math.min(1, v.fall * 1.25), rel });
       if (v.fall >= 1 && v.pool < 3) { v.pool++; this.stamp(this.blood, { x: x + Math.sin(a.fallDir || 0) * .9 + (Math.random() - .5) * .3, y: gy, z: z + Math.cos(a.fallDir || 0) * .9 + (Math.random() - .5) * .3 }, [0, 1, 0], .8 + v.pool * .3); }
       return;
     }
-    if (v.fall) { v.fall = 0; v.pool = 0; m.hips.rotation.y = 0; m.L.up.rotation.set(0, 0, 0); m.R.up.rotation.set(0, 0, 0); m.head.rotation.set(0, 0, 0); m.hold.visible = true; }
-    const sp = a.speed || 0, fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw), fw = a.vx * fx + a.vz * fz, sd = a.vx * -fz + a.vz * fx, dk = clamp((1.62 - a.eye) / .5, 0, 1);
-    v.ph += dt * sp * 1.75 * (fw < -.5 ? -1 : 1); const am = Math.min(1, sp / 4.5) * .75, sw = Math.sin(v.ph) * am, air = a.ground ? 0 : .5;
-    r.rotation.set(0, a.yaw, 0); m.hips.position.y = .92 - dk * .42 + Math.abs(Math.cos(v.ph)) * am * .06;
-    m.L.up.rotation.x = sw + dk * 1.25 + air; m.R.up.rotation.x = -sw + dk * .55 + air * .4; m.L.up.rotation.z = m.R.up.rotation.z = clamp(sd * .05, -.3, .3) * Math.cos(v.ph);
-    m.L.low.rotation.x = -Math.max(0, Math.cos(v.ph)) * am * 1.25 - dk * 1.55 - air * 1.2; m.R.low.rotation.x = -Math.max(0, -Math.cos(v.ph)) * am * 1.25 - dk * 1.7 - air * .8;
-    m.chest.rotation.set(-am * .14 - dk * .18 + a.pitch * .3, 0, sw * .05); m.head.rotation.x = a.pitch * .5 + am * .12 + dk * .15; m.aim.rotation.x = a.pitch * .7 + am * .14 + dk * .18 + (a.reloading ? -.45 : 0) + (a.busy ? -.7 : 0); m.aim.rotation.y = a.reloading ? .3 : 0;
-    m.hold.position.z = -.36 + Math.max(0, .06 - (game.time - a.lastShot)) * 1.2;
-    if (v.fl > 0) { v.fl = Math.max(0, v.fl - dt * 4.5); const k = v.fl * v.fl; m.chest.rotation.x += k * (v.fh ? .12 : .22); m.chest.rotation.y += k * .3 * v.fs; m.head.rotation.x += k * (v.fh ? .7 : .2); m.head.rotation.z = k * .3 * v.fs; } else m.head.rotation.z = 0;
+    if (v.fall) { v.fall = 0; v.pool = 0; m.body.rotation.y = 0; m.hold.visible = true; }
+    r.rotation.set(0, a.yaw, 0); v.fl = Math.max(0, v.fl - dt * 4.5); pose(m, { ...P, fl: v.fl, fh: v.fh, fs: v.fs });
     if (o.team === a.team) { const d = this.cam.position.distanceTo(r.position); v.tag.visible = d > 2.8; v.tag.position.set(x, y + a.tall + .45, z); const k = Math.max(.9, d * .055); v.tag.scale.set(k * 1.6, k * .4, 1); }
   }
   tag(name, side) { const c = canvas(256, 64, g => { g.font = '700 34px "Barlow Condensed", Arial Narrow, sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(14,22,40,.85)'; g.strokeText(name, 128, 34); g.fillStyle = side ? '#a9d6ff' : '#ffc490'; g.fillText(name, 128, 34); g.beginPath(); g.moveTo(118, 46); g.lineTo(138, 46); g.lineTo(128, 60); g.stroke(); g.fill(); }); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false, depthWrite: false, opacity: .85 })); s.renderOrder = 5; return air(s); }
@@ -291,4 +284,4 @@ export class View {
     this.vsun.position.copy(this.sunDir).applyQuaternion(this.cam.quaternion.clone().invert()).multiplyScalar(3).add(this.vsun.target.position);
   }
 }
-function s_remove(scene, root) { scene.remove(root); if (root.tag) scene.remove(root.tag); }
+function s_remove(scene, root) { scene.remove(root); root.skel?.dispose(); if (root.tag) scene.remove(root.tag); }
