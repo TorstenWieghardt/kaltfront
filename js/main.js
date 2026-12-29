@@ -1,5 +1,5 @@
 import { Game, WEAPONS, SHOP, priceOf, TICK, SIDES, KNIFE, FUSE, PLANT, DEFUSE, TO_WIN, HALF } from './sim.js';
-import { W, D, H, rects, SITES, siteAt, placeOf, heightAt } from './map.js';
+import { W, D, H, rects, SITES, HOUSES, siteAt, placeOf, heightAt } from './map.js';
 import { View, matAt } from './view.js';
 import * as snd from './audio.js';
 import { Net, connect, clean, MODES } from './net.js';
@@ -15,7 +15,7 @@ const conf = Object.assign({ sens: 1, vol: .7, level: 'mittel', mode: 'bombe', s
 
 // ---- Menü ----
 $('front').innerHTML = '<path d="M0 4H400" stroke="#2466f2" stroke-width="5"/>' + Array.from({ length: 10 }, (_, i) => `<path d="M${8 + i * 40} 4h24l-12 20z" fill="#2466f2"/>`).join('');
-$('keys').innerHTML = [['WASD', 'Laufen'], ['Maus', 'Zielen, schießen'], ['Leertaste', 'Springen'], ['Rechtsklick', 'Zoom an und aus, kurzer Wurf'], ['Strg oder C', 'Ducken, im Sprung: höher'], ['1 bis 4', 'Waffe wählen, 4 Granaten'], ['Umschalt', 'Leise gehen'], ['E', 'Legen, entschärfen, aufheben'], ['R', 'Nachladen'], ['B', 'Kaufen'], ['Tab', 'Punktestand'], ['G', 'Bombe fallen lassen'], ['Q', 'Letzte Waffe'], ['Esc', 'Pause']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+$('keys').innerHTML = [['WASD', 'Laufen'], ['Maus', 'Zielen, schießen'], ['Leertaste', 'Springen'], ['Rechtsklick', 'Zoom an und aus, kurzer Wurf'], ['Strg oder C', 'Ducken, im Sprung: höher'], ['1 bis 4', 'Waffe wählen, 4 Granaten'], ['Umschalt', 'Leise gehen'], ['E', 'Legen, entschärfen, aufheben'], ['R', 'Nachladen'], ['B', 'Kaufen'], ['Tab', 'Punktestand'], ['G', 'Bombe oder Waffe wegwerfen'], ['Q', 'Letzte Waffe'], ['Esc', 'Pause']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
 for (const k of ['mode', 'start', 'level', 'aim']) for (const r of document.querySelectorAll(`[name=${k}]`)) { r.checked = r.value === String(conf[k]); r.onchange = () => { conf[k] = r.value; store('conf', conf); }; }
 for (const k of ['sens', 'vol', 'looksens', 'zoomsens']) { $(k).value = conf[k]; $(k).oninput = () => { conf[k] = +$(k).value; store('conf', conf); if (k === 'vol') { snd.start(); snd.setVolume(conf.vol); snd.play('hit'); } }; }
 snd.setVolume(conf.vol);
@@ -116,7 +116,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' || e.code === 'KeyP') { if (shopOpen) return toggleShop(false); document.exitPointerLock?.(); return show('pause'); }
   if (mode === 'watch') { if (e.code === 'Space') nextSpec(); return; }
   if (n) { const d = +n[1]; if (shopOpen) return buy(d - 1); if (d >= 1 && d <= 4) a.cmd.slot = d - 1; }
-  if (e.code === 'KeyR') a.cmd.reload = 1; if (e.code === 'KeyB') toggleShop(!shopOpen); if (e.code === 'KeyG' && a.hp > 0) game.dropBomb(a);
+  if (e.code === 'KeyR') a.cmd.reload = 1; if (e.code === 'KeyB') toggleShop(!shopOpen); if (e.code === 'KeyG' && !e.repeat) toss();
   if (e.code === 'KeyQ') a.cmd.slot = WEAPONS[a.prevW ?? (a.w === 1 ? a.prim : 1)].slot;
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -243,11 +243,12 @@ function events() {
       case 'planting': if (!quiet) snd.play('plant', hear(a, .8, 26)); break;
       case 'defusing': if (!quiet) snd.play('defuse', hear(a, .8, 26)); break;
       case 'planted': if (!quiet) { snd.play('alarm'); say('Bombe liegt auf Platz ' + SITES[e.site].name, me ? game.side(me) ? 'Entschärfen, bevor sie hochgeht!' : 'Beschützt sie, bis sie hochgeht.' : '', 3.5, 's0'); } break;
-      case 'bombdrop': if (me && !game.side(me) && !quiet) say('', 'Die Bombe liegt am Boden', 2); break;
-      case 'bombget': if (own) say('', 'Du hast die Bombe', 2); break;
+      case 'bombdrop': if (own) snd.play('throw', { gain: .5, pan: 0, far: 0 }); if (me && !game.side(me) && !quiet) say('', own && me.hp > 0 ? 'Du hast die Bombe weggeworfen' : a.name + (a.hp > 0 ? ' hat die Bombe abgelegt' : ' hat die Bombe verloren') + '. Heb sie auf!', 2.5); break;
+      case 'gundrop': if (own) snd.play('throw', { gain: .5, pan: 0, far: 0 }); break;
+      case 'bombget': if (own) say('', 'Du trägst jetzt die Bombe', 2); else if (me && !game.side(me) && !quiet) say('', a.name + ' hat jetzt die Bombe', 2); break;
       case 'round': view.clearRound(); if (quiet) break; $('report').hidden = true; body.classList.remove('report'); toggleShop(false);
         if (game.free) say(game.ffa ? 'Jeder gegen jeden' : 'Dauergefecht', `Wer zuerst ${game.limit} Abschüsse hat, gewinnt.\n${body.classList.contains('touch') ? 'Mit Kaufen' : 'Mit B'} wechselst du die Waffe.`, 4);
-        else if (me) { const s = game.side(me); say((game.round === HALF + 1 ? 'Seitenwechsel: ' : '') + SIDES[s], s ? 'Haltet Platz A und B.\n' + buyHint() : (me.bomb ? 'Du trägst die Bombe. Leg sie auf Platz ' : 'Bringt die Bombe zu Platz ') + SITES[game.site].name + '.\n' + buyHint(), 5.5, 's' + s); } break;
+        else if (me) { const s = game.side(me); say((game.round === HALF + 1 ? 'Seitenwechsel: ' : '') + SIDES[s], s ? 'Haltet Platz A und B.\n' + buyHint() : (me.bomb ? 'Du trägst die Bombe. Leg sie auf Platz ' : (game.actors.find(q => q.bomb)?.name || 'Dein Team') + ' trägt die Bombe. Bringt sie zu Platz ') + SITES[game.site].name + '.\n' + buyHint(), 5.5, 's' + s); } break;
       case 'go': if (!quiet) { snd.play('go'); msgT = Math.min(msgT, .6); } break;
       case 'end': if (!quiet) { const won = me && e.team === me.team; snd.play(me && !won ? 'lose' : 'win'); say(me ? won ? 'Runde gewonnen' : 'Runde verloren' : SIDES[e.team === game.atk ? 0 : 1] + ' gewinnt', e.why, 6.5, 's' + (e.team === game.atk ? 0 : 1)); if (me) { toggleShop(false); report(); } } break;
 case 'over': if (quiet) { game = new Game({ autopilot: true }); return; } {
@@ -268,11 +269,13 @@ function report() {
 // ---- Anzeigen ----
 const cache = {}; function put(id, v, f) { if (cache[id] !== v) { cache[id] = v; f(v); } }
 const rad = $('radar').getContext('2d'), RS = 320 / W, plan = document.createElement('canvas'); plan.width = 320; plan.height = 224;
-{ const g = plan.getContext('2d'); g.fillStyle = 'rgba(220,232,250,.5)'; g.fillRect(0, 0, 320, 224); for (const [x, z, w, d, k] of rects) { g.fillStyle = ['house', 'church', 'tower', 'border', 'stone'].includes(k) ? '#13233f' : k[0] === 's' && k !== 'stack' && k !== 'sacks' && k !== 'snow' ? 'rgba(80,105,150,.6)' : '#4c628c'; g.fillRect(x * RS, z * RS, w * RS, d * RS); } for (const s of SITES) { g.fillStyle = 'rgba(217,42,42,.4)'; g.fillRect(s.x * RS, s.z * RS, s.w * RS, s.d * RS); g.fillStyle = '#fff'; g.font = '700 28px Arial'; g.textAlign = 'center'; g.fillText(s.name, (s.x + s.w / 2) * RS, (s.z + s.d / 2) * RS + 10); } }
+{ const g = plan.getContext('2d'); g.fillStyle = 'rgba(220,232,250,.5)'; g.fillRect(0, 0, 320, 224); for (const [x, z, w, d, k] of rects) { g.fillStyle = ['house', 'church', 'tower', 'border', 'stone'].includes(k) ? '#13233f' : k[0] === 's' && k !== 'stack' && k !== 'sacks' && k !== 'snow' ? 'rgba(80,105,150,.6)' : '#4c628c'; g.fillRect(x * RS, z * RS, w * RS, d * RS); }
+  g.fillStyle = 'rgba(120,146,190,.75)'; for (const h of HOUSES) h.g.forEach((r, j) => [...r].forEach((c, i) => { if (!'#W'.includes(c)) g.fillRect((h.x + i) * RS, (h.z + j) * RS, RS + .5, RS + .5); })); // offene Häuser heller
+  for (const s of SITES) { g.fillStyle = 'rgba(217,42,42,.4)'; g.fillRect(s.x * RS, s.z * RS, s.w * RS, s.d * RS); g.fillStyle = '#fff'; g.font = '700 28px Arial'; g.textAlign = 'center'; g.fillText(s.name, (s.x + s.w / 2) * RS, (s.z + s.d / 2) * RS + 10); } }
 function radar(who) {
   rad.clearRect(0, 0, 320, 224); rad.drawImage(plan, 0, 0); const T = game.time;
   for (const a of game.actors) {
-    if (a.hp <= 0) continue; const mate = a.team === who.team; if (!mate && T - a.seenBy > 1.2 && mode !== 'watch') continue; const x = a.x * RS, y = a.z * RS;
+    if (a.hp <= 0) continue; const mate = a.team === who.team; if (!mate && T - a.seenBy > 1.2 && mode !== 'watch') continue; const x = a.x * RS, y = a.z * RS; if (a.bomb && mate) { rad.fillStyle = '#ff2d20'; rad.fillRect(x - 12, y - 12, 24, 24); }
     rad.fillStyle = tint(a) ? '#4aa6ff' : '#ff8a2a'; rad.strokeStyle = a === who ? '#fff' : '#0d1a30'; rad.lineWidth = a === who ? 4 : 2; rad.beginPath(); if (mate) { rad.moveTo(x - Math.sin(a.yaw) * 13, y - Math.cos(a.yaw) * 13); rad.lineTo(x + Math.cos(a.yaw) * 7 + Math.sin(a.yaw) * 6, y - Math.sin(a.yaw) * 7 + Math.cos(a.yaw) * 6); rad.lineTo(x - Math.cos(a.yaw) * 7 + Math.sin(a.yaw) * 6, y + Math.sin(a.yaw) * 7 + Math.cos(a.yaw) * 6); rad.closePath(); } else rad.arc(x, y, 6, 0, 7); rad.stroke(); rad.fill();
   }
   const b = game.bomb; if (b && (b.state === 'planted' || b.state === 'dropped' && !game.side(who))) { rad.fillStyle = '#ff2d20'; rad.fillRect(b.x * RS - 6, b.z * RS - 6, 12, 12); }
@@ -284,7 +287,9 @@ function hud(dt, who) {
   const planted = game.bomb?.state === 'planted' && game.phase === 'live', c = Math.max(0, Math.ceil(game.clock));
   put('clock', planted ? 'B' + c : c + game.phase, () => { $('clock').firstElementChild.textContent = planted ? 'Bombe' : game.phase === 'end' ? '0:00' : `${c / 60 | 0}:${String(c % 60).padStart(2, '0')}`; $('clock').lastElementChild.textContent = game.free ? 'bis ' + game.limit : game.phase === 'freeze' ? 'Kaufzeit' : game.phase === 'live' && mode === 'play' && live && game.canBuy(a) ? 'Kaufen ' + game.buyLeft() + ' s' : 'Runde ' + game.round; $('clock').className = planted || c < 11 ? 'hot' : ''; });
   put('hp', a.hp, v => { $('hp').textContent = v; $('hp').className = v < 30 ? 'low' : ''; }); put('ar', a.armor, v => $('ar').firstElementChild.textContent = v); put('helm', !!a.helmet, v => $('ar').lastElementChild.textContent = v ? 'Weste + Helm' : 'Weste');
-  put('bomb', !!a.bomb, v => $('hasbomb').hidden = !v); put('cash', !game.free && mode === 'play' ? a.money : -1, v => $('cash').textContent = v < 0 ? '' : v + ' $'); put('place', placeOf(a.x, a.z), v => $('place').textContent = v);
+  { const tch = body.classList.contains('touch'), b = game.bomb, T = b && !game.side(a) && b.state !== 'planted', c = T && game.actors.find(q => q.bomb && q.hp > 0), mine = first && a.bomb;
+    put('bomb', mine && !tch, v => $('hasbomb').hidden = !v); put('bombinfo', !T || mine && !tch ? '' : mine ? 'Bombe werfen' : c ? 'Bombe: ' + (c === a ? a.name : c.name) : b.state === 'dropped' ? 'Bombe liegt am Boden' : '', v => { const q = $('bombinfo'); q.hidden = !v; q.textContent = v; q.className = mine ? 'mine' : b?.state === 'dropped' ? 'down' : ''; }); }
+   put('cash', !game.free && mode === 'play' ? a.money : -1, v => $('cash').textContent = v < 0 ? '' : v + ' $'); put('place', placeOf(a.x, a.z), v => $('place').textContent = v);
   const m = a.ammo[a.w]; put('ammo', w.mag ? m.mag + '/' + m.res : 'x' + a.w, () => { $('ammo').innerHTML = w.mag ? `<b>${m.mag}</b><span> / ${m.res}</span>` : ''; }); put('gun', a.w + '' + !!a.reloading, () => $('gun').textContent = a.reloading ? 'lädt nach' : w.name);
   put('slots', [a.prim, a.w, a.nades, body.classList.contains('touch')].join(), () => { $('slots').innerHTML = [[0, a.prim && WEAPONS[a.prim].name], [1, WEAPONS[1].name], [2, 'Messer'], [3, body.classList.contains('touch') && a.nades.length ? WEAPONS[a.nades.includes(a.w) ? a.w : a.nades[0]].name + (a.nades.length > 1 ? ' +' + (a.nades.length - 1) : '') : a.nades.map(n => WEAPONS[n].name).join(' ')]].filter(x => x[1]).map(([i, n]) => `<div data-s="${i}" class="${w.slot === i ? 'on' : ''}">${body.classList.contains('touch') ? '' : i + 1 + ' '}${n}</div>`).join(''); });
   // Fadenkreuz zeigt die echte Streuung
@@ -297,13 +302,17 @@ function hud(dt, who) {
   { const tch = body.classList.contains('touch'), alt = w.scope ? zoomOn ? 'Zurück' : 'Zoom' : w.nade ? 'Kurz' : a.w === KNIFE ? 'Stich' : ''; put('alt', first && alt, v => { const q = btn('alt'); label('alt', v || ''); q.classList.toggle('plain', v === 'Kurz' || v === 'Stich'); q.classList.toggle('on', v === 'Zurück'); q.hidden = !v; }); put('tip', first && w.scope && game.phase !== 'end' ? (tch ? zoomOn ? 'Feuer schießt, Zurück beendet' : 'Zoom öffnet das Zielfernrohr' : zoomOn ? 'Linksklick schießt, Rechtsklick beendet den Zoom' : 'Rechtsklick öffnet das Zielfernrohr') : '', v => { const q = $('tip'); q.textContent = v; q.style.opacity = 1; clearTimeout(q.t); q.t = setTimeout(() => { q.style.opacity = 0; }, 4500); }); }
   // Hinweis zur E-Taste und Fortschritt
   let t = ''; const b = game.bomb, E = body.classList.contains('touch') ? 'Aktion halten' : 'E halten';
-  if (first && b && game.phase === 'live') { if (a.bomb && siteAt(a.x, a.z) >= 0) t = E + ': Bombe legen'; else if (game.side(a) && b.state === 'planted' && Math.hypot(a.x - b.x, a.z - b.z) < 1.5) t = E + ': entschärfen'; else { const n = a.prim && game.items.find(i => Math.hypot(a.x - i.x, a.z - i.z) < 1.1); if (n) t = (body.classList.contains('touch') ? 'Aktion' : 'E') + ': ' + WEAPONS[n.w].name + ' aufheben'; } }
+  if (first && b && game.phase === 'live') { if (a.bomb && siteAt(a.x, a.z) >= 0) t = E + ': Bombe legen'; else if (game.side(a) && b.state === 'planted' && Math.hypot(a.x - b.x, a.z - b.z) < 1.5) t = E + ': entschärfen'; else { const n = a.prim && game.items.find(i => Math.hypot(a.x - i.x, a.z - i.z) < 1.2 && Math.abs(a.y - i.y) < 1.4 && !(i.by === a && game.time - i.at < 1.5)); if (n) t = (body.classList.contains('touch') ? 'Aktion' : 'E') + ': ' + WEAPONS[n.w].name + ' aufheben'; } }
   if (!first) t = mode === 'watch' ? a.name + ', ' + w.name : dead > 1.2 && !game.free ? live ? 'Du siehst ' + a.name : game.phase === 'live' ? 'Dein Team ist ausgeschaltet' : '' : '';
   put('useable', !!(first && t || held.use), v => { btn('use').hidden = !v; }); put('act', t, v => $('act').firstElementChild.textContent = v); $('act').lastElementChild.style.visibility = a.prog > 0 ? 'visible' : 'hidden'; $('act').querySelector('i').style.width = a.prog * 100 + '%';
   const bo = boardOn || keys.has('Tab'); if (bo !== cache.bo || bo && Math.random() < .05) { cache.bo = bo; $('board').hidden = !bo; if (bo) board(); }
   put('dead', mode === 'play' && game.player.hp <= 0, v => { body.classList.toggle('dead', v); label('jump', v ? 'Vorspulen' : 'Sprung'); if (v) centre(); }); put('gone', !live, v => body.classList.toggle('gone', v)); put('watching', mode === 'watch', v => body.classList.toggle('watching', v)); put('canbuy', mode === 'play' && live && game.canBuy(game.player), v => body.classList.toggle('nobuy', !v)); if (shopOpen && !game.canBuy(game.player)) toggleShop(false); if (shopOpen) put('buyleft', game.buyLeft(), v => { const q = $('left-buy'); if (q) q.textContent = v + ' s'; }); if (shopOpen) put('stock', [game.player.money, game.player.prim, game.player.armor >= 100, game.player.helmet, game.player.nades].join(), drawShop); radar(a);
 }
-$('slots').addEventListener('pointerdown', e => { e.stopPropagation(); const s = e.target.dataset.s; if (s !== undefined && mode === 'play') game.player.cmd.slot = +s; });
+// Wegwerfen: Taste G, am Handy Tipp auf die Bombenanzeige oder langer Druck auf die Waffe
+function toss(gun) { const a = game.player; if (mode !== 'play' || state !== 'play' || a.hp <= 0) return; if (!game.discard(a, gun) && !a.busy) say('', 'Pistole und Messer behältst du immer', 1.5); }
+let hold = 0; $('slots').addEventListener('pointerdown', e => { e.stopPropagation(); const s = e.target.dataset.s; if (s === undefined || mode !== 'play') return; game.player.cmd.slot = +s; clearTimeout(hold); if (s === '0' && e.pointerType === 'touch') hold = setTimeout(() => { const a = game.player; if (a.prim) game.discardGun(a); }, 550); });
+for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => clearTimeout(hold));
+$('bombinfo').addEventListener('pointerdown', e => { if (!game.player.bomb) return; e.stopPropagation(); toss(false); });
 function board() {
   const L = game.actors.filter(a => !a.gone).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths), row = a => `<tr class="${a === game.player && mode === 'play' ? 'me' : ''} ${a.hp > 0 ? '' : 'dead'}"><td class="s${tint(a)}">${a.name}</td><td>${a.kills}</td><td>${a.assists}</td><td>${a.heads}</td><td>${a.deaths}</td><td class="q">${a.shots ? Math.round(a.hits / a.shots * 100) : 0} %</td>${net ? `<td>${a.host || a.bot ? '' : (a === game.player && net.rtt || a.ping || 0) + ' ms'}</td>` : ''}</tr>`;
   $('board').innerHTML = `<h2>Punktestand</h2><table><thead><tr><th>Spieler</th><th>Abschüsse</th><th>Assists</th><th>Kopftreffer</th><th>Tode</th><th class="q">Quote</th>${net ? '<th>Ping</th>' : ''}</tr></thead>` + (game.ffa ? [L] : [0, 1].map(t => L.filter(a => a.team === t))).map(q => `<tbody>${q.map(row).join('')}</tbody>`).join('') + '</table>';

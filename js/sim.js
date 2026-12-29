@@ -1,6 +1,6 @@
 // Spielregeln: Bewegung, Waffen, Granaten, Bombe, Geld, Bots, Runden. Ohne DOM und ohne Grafik.
 // Spieler und Bots steuern über dieselben Befehle (cmd). Das ist die Grundlage für den Online-Teil.
-import { W, D, footHeight, heightAt, rayMap, sees, findPath, siteAt, zoneOf, SITES, SPAWN, ROUTES, HOLD, ROAM } from './map.js';
+import { W, D, footHeight, heightAt, ceilAt, headRoom, reachable, rayMap, sees, findPath, siteAt, zoneOf, SITES, SPAWN, ROUTES, HOLD, ROAM } from './map.js';
 
 export const TICK = 1 / 64;
 const R = .34, STAND = 1.8, DUCK = 1.3, GRAV = 20, JUMP = 6.7, STEP = .45, TUCK = .5; // TUCK: so weit zieht Ducken im Sprung die Füße hoch (Duckjump)
@@ -122,8 +122,19 @@ export class Game {
     if (a.money >= 350 && a.prim && !a.helmet) this.buy(a, 'helmet');
     for (const n of [HE, FLASH, SMOKE]) if (a.money >= 300 + (a.prim ? 0 : 600) && (!a.bot || Math.random() < .6)) this.buy(a, n);
   }
-  drop(a) { this.items.push({ w: a.prim, x: a.x, y: heightAt(a.x, a.z), z: a.z, ammo: a.ammo[a.prim], id: Math.random() }); a.prim = 0; }
-  dropBomb(a) { if (!a.bomb) return; a.bomb = false; const d = dirOf(a.yaw, 0), f = a.hp > 0 && footHeight(a.x + d.x * 1.5, a.z + d.z * 1.5, .3) <= a.y + .1 ? 1.5 : 0; const x = a.x + d.x * f, z = a.z + d.z * f; this.bomb = { state: 'dropped', x, z, y: heightAt(x, z), t: 0, by: a, at: this.time }; this.emit('bombdrop', { a }); }
+  // Weggeworfenes fliegt in Blickrichtung, bei Toten fällt es einfach zu Boden
+  fling(a) { const alive = a.hp > 0, d = dirOf(a.yaw, alive ? a.pitch : 0), v = alive ? 6.5 : 1; return { x: a.x, y: a.y + (alive ? Math.max(.6, a.tall - .5) : .6), z: a.z, vx: d.x * v + (a.vx || 0) * .6, vy: alive ? d.y * v + 2.2 : 1, vz: d.z * v + (a.vz || 0) * .6, by: a, at: this.time }; }
+  drop(a) { this.items.push({ w: a.prim, ...this.fling(a), ammo: a.ammo[a.prim], id: Math.random() }); if (this.free && this.items.length > 10) this.items.shift(); a.prim = 0; }
+  dropBomb(a) { if (!a.bomb) return; a.bomb = false; a.prog = 0; this.bomb = { state: 'dropped', t: 0, ...this.fling(a), home: { x: a.x, y: a.y, z: a.z } }; this.emit('bombdrop', { a }); }
+  // Hauptwaffe wegwerfen. Pistole und Messer behält jeder.
+  dropGun(a) { if (!a.prim) return; const w = a.prim; this.drop(a); if (a.w === w) { a.w = PISTOL; a.equip = .45; a.shotN = 0; } a.reloading = 0; a.zoom = 0; this.emit('gundrop', { a, w }); }
+  discardGun(a) { if (a.hp > 0 && !a.busy && !a.throwing && this.phase !== 'over') this.dropGun(a); }
+  // Taste G: erst die Bombe, sonst die Hauptwaffe in der Hand. Liefert, was geworfen wurde.
+  discard(a, gun = WEAPONS[a.w].slot === 0) {
+    if (a.hp <= 0 || a.busy || a.throwing || this.phase === 'over') return '';
+    if (a.bomb) { this.dropBomb(a); return 'bomb'; }
+    if (gun && a.prim) { this.dropGun(a); return 'gun'; } return '';
+  }
 
   step() {
     const dt = TICK; this.time += dt; this.clock -= dt;
@@ -183,13 +194,13 @@ export class Game {
   // ---- E-Taste: legen, entschärfen, Waffe aufheben ----
   use(a, dt) {
     const b = this.bomb, s = this.side(a); a.busy = false;
-    if (this.free) return;
-    if (b.state === 'dropped' && !s && dist(a, b) < 1 && Math.abs(a.y - b.y) < 1.2 && !(b.by === a && this.time - b.at < 1.5)) { a.bomb = true; b.state = 'carried'; this.emit('bombget', { a }); }
-    const near = this.items.find(i => dist(a, i) < 1.1 && Math.abs(a.y - i.y) < 1.2);
+    if (!this.free && b.state === 'dropped' && !s && dist(a, b) < 1.3 && Math.abs(a.y - b.y) < 1.7 && !(b.by === a && this.time - b.at < 1.5)) { a.bomb = true; b.state = 'carried'; this.emit('bombget', { a }); }
+    const near = this.items.find(i => dist(a, i) < 1.2 && Math.abs(a.y - i.y) < 1.4 && !(i.by === a && this.time - i.at < 1.5));
     if (near && (!a.prim || !a.bot && a.cmd.use && !a.used)) {
       if (a.prim) this.drop(a); this.items.splice(this.items.indexOf(near), 1);
       a.prim = near.w; a.ammo[near.w] = near.ammo; a.w = near.w; a.equip = .5; a.reloading = 0; a.zoom = 0; a.used = true; this.emit('pickup', { a, w: near.w, mag: near.ammo.mag, res: near.ammo.res }); return;
     }
+    if (this.free) { a.used = !!a.cmd.use; return; }
     if (!a.cmd.use) { a.used = false; a.prog = 0; return; }
     if (this.phase !== 'live' || a.used) return;
     if (!s && a.bomb && siteAt(a.x, a.z) >= 0 && a.ground) {
@@ -209,18 +220,23 @@ export class Game {
     this.nades.push({ id: Math.random(), k: id, x: o.x, y: o.y - .1, z: o.z, px: o.x, py: o.y, pz: o.z, ...v, t: id === HE ? 1.7 : id === FLASH ? 1.5 : 1.9, by: a });
     this.emit('throw', { a, id });
   }
-  flying(dt) {
-    for (const n of this.nades) {
-      n.px = n.x; n.py = n.y; n.pz = n.z; n.t -= dt; n.vy -= 13 * dt;
-      const fast = Math.hypot(n.vx, n.vy, n.vz) > 2;
-      for (const k of ['x', 'z']) {
-        const q = n[k] + n['v' + k] * dt, h = k === 'x' ? heightAt(q, n.z) : heightAt(n.x, q);
-        if (h > n.y + .02) { n['v' + k] *= -.45; if (fast) this.emit('bounce', { x: n.x, y: n.y, z: n.z }); } else n[k] = q;
-      }
-      n.y += n.vy * dt; const h = heightAt(n.x, n.z) + .06;
-      if (n.y < h) { n.y = h; if (n.vy < -1.2 && fast) this.emit('bounce', { x: n.x, y: n.y, z: n.z }); n.vy = Math.abs(n.vy) > 1.2 ? -n.vy * .42 : 0; n.vx *= .72; n.vz *= .72; }
-      if (n.t <= 0) this.burst(n);
+  // Ein geworfenes Ding einen Schritt weiter bewegen: prallt an Wänden und Decken ab, bleibt am Boden liegen
+  fly(n, dt, r = .06) {
+    n.px = n.x; n.py = n.y; n.pz = n.z; n.vy -= 13 * dt; const fast = Math.hypot(n.vx, n.vy, n.vz) > 2, hit = () => this.emit('bounce', { x: n.x, y: n.y, z: n.z });
+    for (const k of ['x', 'z']) {
+      const q = n[k] + n['v' + k] * dt, h = k === 'x' ? heightAt(q, n.z, n.y) : heightAt(n.x, q, n.y);
+      if (h > n.y + .02) { n['v' + k] *= -.45; if (fast) hit(); } else n[k] = q;
     }
+    const top = ceilAt(n.x, n.z, n.py - .01) - r, h = heightAt(n.x, n.z, n.py) + r; n.y += n.vy * dt;
+    if (n.y > top) { n.y = top; if (n.vy > 0) { n.vy *= -.4; if (fast) hit(); } }
+    if (n.y < h) { n.y = h; if (n.vy < -1.2 && fast) hit(); n.vy = Math.abs(n.vy) > 1.2 ? -n.vy * .42 : 0; n.vx *= .72; n.vz *= .72; }
+    return n.vy === 0 && Math.hypot(n.vx, n.vz) < .15;
+  }
+  flying(dt) {
+    for (const n of this.nades) { n.t -= dt; this.fly(n, dt); if (n.t <= 0) this.burst(n); }
+    for (const i of this.items) if (i.vx != null && this.fly(i, dt, .02)) i.vx = null;
+    const b = this.bomb;
+    if (b?.state === 'dropped' && b.vx != null && this.fly(b, dt, .02)) { b.vx = null; if (!reachable(b.x, b.z, b.y)) Object.assign(b, b.home); } // unerreichbar gelandet: zurück zum Werfer
     this.nades = this.nades.filter(n => n.t > 0); this.smokes = this.smokes.filter(s => (s.t -= dt) > 0);
   }
   burst(n) {
@@ -253,7 +269,7 @@ export class Game {
   move(a, dt) {
     const c = a.cmd, frozen = this.phase === 'freeze' || a.busy;
     a.yaw = c.yaw; a.pitch = c.pitch;
-    const wantDuck = c.duck && !frozen;
+    const wantDuck = c.duck && !frozen || a.tall < 1.75 && headRoom(a.x, a.z, R, a.y + .1) < a.y + STAND; // unter niedrigen Kanten bleibt man geduckt
     this.tuck(a, wantDuck); const eye = wantDuck || a.tuck ? 1.12 : 1.62; a.eye += (eye - a.eye) * Math.min(1, dt * 14); a.tall = a.eye + .18;
     a.stepOff *= Math.exp(-14 * dt);
     let f = frozen ? 0 : c.f, s = frozen ? 0 : c.s; const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; }
@@ -270,12 +286,12 @@ export class Game {
       const add = Math.min(wish, .9) - (a.vx * wx + a.vz * wz); if (add > 0) { const q = Math.min(add, 12 * wish * dt); a.vx += wx * q; a.vz += wz * q; }
     }
     this.slide(a, 'x', a.vx * dt); this.slide(a, 'z', a.vz * dt);
-    const h = footHeight(a.x, a.z, R);
+    const h = footHeight(a.x, a.z, R, a.y, .6);
     if (a.ground) {
       if (a.y - h > STEP + .01) a.ground = false; else if (h < a.y) { a.stepOff += a.y - h; a.y = h; }
     }
     if (!a.ground) {
-      a.vy -= GRAV * dt; a.y += a.vy * dt;
+      a.vy -= GRAV * dt; a.y += a.vy * dt; const top = headRoom(a.x, a.z, R, a.y + .6) - a.tall; if (a.y > top) { a.y = top; a.vy = Math.min(0, a.vy); }
       if (a.vy <= 0 && a.y <= h) { if (a.vy < -4) { this.emit('land', { a, v: -a.vy }); this.noise(a, 14); } a.y = h; a.vy = 0; a.ground = true; a.tuck = false; }
     }
     const v = Math.hypot(a.vx, a.vz); a.speed = v;
@@ -285,11 +301,11 @@ export class Game {
   tuck(a, duck) {
     if (a.ground) return;
     if (duck && !a.tuck) { const low = a.eye - 1.12; a.tuck = true; a.y += TUCK; a.py += TUCK; a.eye = 1.12; a.stepOff -= TUCK - low; }
-    else if (!duck && a.tuck && a.y - TUCK > footHeight(a.x, a.z, R)) { a.tuck = false; a.y -= TUCK; a.py -= TUCK; a.eye += TUCK; }
+    else if (!duck && a.tuck && a.y - TUCK > footHeight(a.x, a.z, R, a.y - TUCK, STAND)) { a.tuck = false; a.y -= TUCK; a.py -= TUCK; a.eye += TUCK; }
   }
   slide(a, ax, d) {
     if (!d) return;
-    const x = a.x + (ax === 'x' ? d : 0), z = a.z + (ax === 'z' ? d : 0), h = footHeight(x, z, R), up = h - a.y;
+    const x = a.x + (ax === 'x' ? d : 0), z = a.z + (ax === 'z' ? d : 0), h = footHeight(x, z, R, a.y, a.tall), up = h - a.y;
     if (up > 1e-4) {
       if (up <= STEP && a.ground) { a.stepOff -= up; a.y = h; }
       else { a['v' + ax] = 0; return; }
@@ -405,14 +421,14 @@ export class Game {
   // Wohin will der Bot, wenn er niemanden sieht? Liefert Ziel, Blickpunkt und ob er E halten soll.
   objective(a, s) {
     const b = this.bomb, T = this.time;
-    if (this.free) { if (!s.roam || dist(a, s.roam) < 2.2) { const p = pick(ROAM); s.roam = { x: p[0], z: p[1] }; } return s.roam; }
+    if (this.free) { if (!s.roam || at(a, s.roam, 2.2)) { const p = pick(ROAM); s.roam = { x: p[0], z: p[1], y: p[2] }; } return s.roam; }
     const mates = this.actors.filter(q => q.team === a.team && q.hp > 0), closest = p => mates.filter(q => q.bot).sort((u, v) => dist(u, p) - dist(v, p))[0] === a;
     if (this.side(a) === 0) {
-      if (b.state === 'dropped' && closest(b)) return { x: b.x, z: b.z };
+      if (b.state === 'dropped' && closest(b)) return { x: b.x, z: b.z, y: b.y };
       if (b.state === 'planted') { const q = a.idx * 1.26 + 2, st = SITES[b.site]; return { x: b.x + Math.cos(q) * 5, z: Math.max(2, Math.min(D - 3, b.z + Math.sin(q) * 5)), look: { x: st.def[0], z: st.def[1] }, r: 2 }; }
       if (a.bomb && siteAt(a.x, a.z) >= 0 && (s.plantX == null || dist(a, { x: s.plantX, z: s.plantZ }) < 1.2)) return { x: a.x, z: a.z, use: 1 };
       const p = s.route?.[s.leg];
-      if (p) { if (Math.hypot(p[0] - a.x, p[1] - a.z) < 2.4) { s.leg++; if (s.leg === 2 || a.bomb) s.wait = rnd(a.bomb ? 2 : 3); } return { x: p[0], z: p[1] }; }
+      if (p) { if (at(a, { x: p[0], z: p[1], y: p[2] }, 2.4)) { s.leg++; if (s.leg === 2 || a.bomb) s.wait = rnd(a.bomb ? 2 : 3); } return { x: p[0], z: p[1], y: p[2] }; }
       if (s.plantX == null) { const q = SITES[this.site]; s.plantX = q.x + rnd(q.w - 1.2, 1.2); s.plantZ = q.z + rnd(q.d - 1.2, 1.2); }
       return { x: s.plantX, z: s.plantZ, look: { x: SITES[this.site].def[0], z: SITES[this.site].def[1] }, r: a.bomb ? .8 : 1.5 };
     }
@@ -421,14 +437,14 @@ export class Game {
     let post = s.post ?? 2; const I = this.info;
     if (I && T - I.t < 14 && post !== I.site && (post === 2 || a.idx % 2)) post = I.site;
     if (!s.spot || s.spotPost !== post || T > s.holdT) { s.spotPost = post; s.spot = pick(HOLD[post]); s.holdT = T + rnd(24, 11); s.low = Math.random() < .35; }
-    const [x, z, lx, lz] = s.spot; return { x, z, look: { x: lx, z: lz }, r: .7, low: s.low };
+    const [x, z, lx, lz, y] = s.spot; return { x, z, y, look: { x: lx, z: lz }, r: .7, low: s.low };
   }
   lob(a, id, g) {
     const o = eyeOf(a), dx = g.x - o.x, dz = g.z - o.z, d = Math.hypot(dx, dz) * .86, G = 13;
     for (const th of [.35, .6, .85, 1.05]) {
       const c = Math.cos(th), q = d * Math.tan(th) + 1.5, v = Math.sqrt(G * d * d / (2 * c * c * q)); if (v > 18) continue;
-      const vh = v * c, vy = v * Math.sin(th); let free = true;
-      for (let k = .5; k < d - 1; k += .5) { const t = k / vh; if (heightAt(o.x + dx / Math.hypot(dx, dz) * k, o.z + dz / Math.hypot(dx, dz) * k) > o.y + vy * t - G * t * t / 2 - .1) { free = false; break; } }
+      const vh = v * c, vy = v * Math.sin(th); let free = true, last = o.y;
+      for (let k = .5; k < d - 1; k += .5) { const t = k / vh; const u = o.x + dx / Math.hypot(dx, dz) * k, w = o.z + dz / Math.hypot(dx, dz) * k, y = o.y + vy * t - G * t * t / 2; if (heightAt(u, w, y) > y - .1 || ceilAt(u, w, Math.min(last, y)) < Math.max(last, y) + .1) { free = false; break; } last = y; }
       if (free) { this.toss(a, id, { vx: dx / Math.hypot(dx, dz) * vh, vy, vz: dz / Math.hypot(dx, dz) * vh }); a.equip = Math.max(a.equip, .8); return true; }
     }
     return false;
@@ -482,13 +498,13 @@ export class Game {
         const id = a.nades.find(n => n !== SMOKE); if (id && d > 8 && d < 26) this.lob(a, id, s.last);
       }
       if (this.mode === 'bombe' && !this.side(a) && s.route && s.leg >= s.route.length - 1 && a.nades.includes(SMOKE) && this.bomb.state === 'carried' && Math.random() < .02) this.lob(a, SMOKE, { x: SITES[this.site].def[0] - 6, z: SITES[this.site].def[1] }) || a.nades.splice(a.nades.indexOf(SMOKE), 1);
-      if (known && !urgent) { if (dist(s.last, a) < 1.5) s.last = null; else g = { x: s.last.x, z: s.last.z, look: this.side(a) && dist(s.last, a) > 9 ? s.last : null, r: this.side(a) && this.mode === 'bombe' ? 60 : 1 }; }
-      const there = dist(g, a) < (g.r ?? .5); s.holding = there && !!g.look;
+      if (known && !urgent) { if (at(a, s.last, 1.5)) s.last = null; else g = { x: s.last.x, z: s.last.z, y: s.last.y, look: this.side(a) && dist(s.last, a) > 9 ? s.last : null, r: this.side(a) && this.mode === 'bombe' ? 60 : 1 }; }
+      const there = at(a, g, g.r ?? .5); s.holding = there && !!g.look;
       s.repath -= dt; s.wait -= dt;
-      if (there) { s.path = []; if (g.look) ty = Math.atan2(-(g.look.x - a.x), -(g.look.z - a.z)) + Math.sin(T * .8 + a.id) * .3; if (g.low) c.duck = 1; }
-      else if (s.repath <= 0 && (!s.goal || !s.path.length || dist(g, s.goal) > 1.5)) { s.goal = { x: g.x, z: g.z }; s.path = findPath(a.x, a.z, g.x, g.z); s.repath = .6; }
+      if (there) { s.path = []; if (g.look && g.y > 1) tp = -Math.atan2(g.y, Math.max(4, dist(a, g.look))); if (g.look) ty = Math.atan2(-(g.look.x - a.x), -(g.look.z - a.z)) + Math.sin(T * .8 + a.id) * .3; if (g.low) c.duck = 1; }
+      else if (s.repath <= 0 && (!s.goal || !s.path.length || !at(g, s.goal, 1.5))) { s.goal = { x: g.x, z: g.z, y: g.y }; s.path = findPath(a.x, a.z, g.x, g.z, a.y, g.y); s.repath = .6; }
       if (g.use) { c.use = 1; s.path = []; if (this.side(a)) { ty = Math.atan2(-(this.bomb.x - a.x), -(this.bomb.z - a.z)); tp = -.9; } else tp = -.7; }
-      while (s.path.length && dist(s.path[0], a) < .35) s.path.shift();
+      while (s.path.length && dist(s.path[0], a) < (s.path[0].h ? .25 : .35) && Math.abs(s.path[0].h - a.y) < .5) s.path.shift();
       const p = s.path[0];
       if (p && (s.wait <= 0 || urgent && !a.bomb)) { const d = dist(p, a); wx = (p.x - a.x) / d; wz = (p.z - a.z) / d; ty = Math.atan2(-wx, -wz) + Math.sin(T * 1.3 + a.id * 2) * .3; }
       if (known && s.last && T - s.lastT < 2.5 && !g.use) ty = Math.atan2(-(s.last.x - a.x), -(s.last.z - a.z));
@@ -503,6 +519,8 @@ export class Game {
     const sn = Math.sin(c.yaw), cs = Math.cos(c.yaw); c.f = -sn * wx - cs * wz; c.s = cs * wx - sn * wz;
   }
 }
+// Nah genug dran, und zwar im selben Stockwerk?
+const at = (a, b, r) => dist(a, b) < r && (a.y == null || b.y == null || Math.abs(a.y - b.y) < 1.7);
 function raySphere(o, d, x, y, z, r) {
   const a = o.x - x, b = o.y - y, c = o.z - z, k = a * d.x + b * d.y + c * d.z, q = k * k - (a * a + b * b + c * c - r * r);
   if (q < 0) return Infinity; const t = -k - Math.sqrt(q); return t > 0 ? t : Infinity;

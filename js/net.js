@@ -15,7 +15,7 @@ const arr = v => Array.isArray(v) ? v : [];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const cm = v => Math.round(v * 100);
 export const clean = n => String(n ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 12);
-const NORM = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+const NORM = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]];
 const PARTS = ['body', 'head', 'legs'], PHASES = ['freeze', 'live', 'end', 'over'], BOMB = ['carried', 'dropped', 'planted', 'defused', 'exploded'];
 const WHY = ['', 'Bombe explodiert', 'Antiterroreinheit ausgeschaltet', 'Terroristen ausgeschaltet', 'Zeit abgelaufen', 'Bombe entschärft'];
 export const MODES = ['ffa', 'gefecht', 'bombe'], LEVEL = ['keine', 'leicht', 'mittel', 'schwer'];
@@ -67,7 +67,7 @@ const readEnds = q => { const o = []; q = arr(q); for (let i = 0; i + 3 < q.leng
 // Felder je Ereignis des Gastgebers. a, b, by sind Figuren, * steht für eine Liste.
 const EV = {
   hit: 'b by part kill lost w x y z', kill: 'b by w head left helpers*', boom: 'x y z', flash: 'x y z', smoke: 'x y z', explode: 'x y z', beep: 'x y z', shot: 'a w ends*', slash: 'a hit x y z ends*',
-  pickup: 'a w mag res', buy: 'a', planting: 'a', defusing: 'a', planted: 'a site', defused: 'a', bombdrop: 'a', bombget: 'a', round: 'n', swap: '', go: '', end: 'team why', over: 'team', respawn: 'a',
+  pickup: 'a w mag res', buy: 'a', planting: 'a', defusing: 'a', planted: 'a site', defused: 'a', bombdrop: 'a', gundrop: 'a w', bombget: 'a', round: 'n', swap: '', go: '', end: 'team why', over: 'team', respawn: 'a',
 };
 const TYPES = Object.keys(EV), FIELDS = TYPES.map(t => EV[t].split(' ').filter(Boolean)), COSMETIC = new Set(['shot', 'slash', 'beep', 'respawn', 'buy', 'hit']);
 const packField = (k, v, e) => k === 'a' || k === 'b' || k === 'by' ? v ? v.id : -1 : k === 'helpers*' ? e.helpers.map(a => a.id) : k === 'ends*' ? packEnds(e.ends || [{ x: e.x, y: e.y, z: e.z, n: e.n, who: e.who }]) : k === 'part' ? PARTS.indexOf(v) : k === 'why' ? Math.max(0, WHY.indexOf(v)) : 'xyz'.includes(k) ? cm(v || 0) : +v || 0;
@@ -113,7 +113,8 @@ class Guest extends Game {
     return this.canBuy(a) && a.money >= p && !has && this.ask('b', SHOP.indexOf(id));
   }
   autoBuy() { this.ask('a'); }
-  dropBomb(a) { if (a.bomb) this.ask('d'); }
+  discardGun(a) { if (a.hp > 0 && !a.busy && a.prim) this.ask('d', 1); }
+  discard(a, gun = WEAPONS[a.w].slot === 0) { if (a.hp <= 0 || a.busy || a.throwing) return ''; const k = a.bomb ? 'bomb' : gun && a.prim ? 'gun' : ''; if (k) this.ask('d', k === 'gun' ? 1 : 0); return k; }
 
   // Meldung des Gastgebers übernehmen
   apply(S, mine) {
@@ -243,7 +244,7 @@ export class Net {
   }
   act(g, a, e) {
     const k = e[1]; if (!a.ammo) return;
-    if (k === 'b') { const id = SHOP[int(e[2], 0, SHOP.length - 1)]; g.buy(a, id); return; } if (k === 'a') return g.autoBuy(a); if (k === 'd') return g.dropBomb(a);
+    if (k === 'b') { const id = SHOP[int(e[2], 0, SHOP.length - 1)]; g.buy(a, id); return; } if (k === 'a') return g.autoBuy(a); if (k === 'd') return void (e[2] === 1 ? g.discardGun(a) : a.bomb && g.discard(a, false));
     if (g.phase !== 'live' || a.hp <= 0 && g.time - a.diedAt > .4) return; // kurz nach dem Tod zählt ein Schuss noch, der schon unterwegs war
     if (k === 't') { const id = int(e[2], 6, 8); if (a.hp > 0 && a.nades.includes(id)) g.toss(a, id, { vx: num(e[3], -500, 500) / 20, vy: num(e[4], -500, 500) / 20, vz: num(e[5], -500, 500) / 20 }); return; }
     if (k !== 's' && k !== 'x') return; showAct(g, a, e); const w = k === 's' ? int(e[2], 1, 5) : 0, H = arr(e[4]); a.shots += w ? 1 : 0; if (w && H.length) a.hits++;

@@ -155,3 +155,8 @@ fieldset label:has(:focus-visible),button:focus-visible,input:focus-visible{outl
 .flat:not(.rot).friends:not(.live) #title{display:none}.flat:not(.rot) #online button{min-height:46px}
 #crew .link{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}.link input{flex:1 1 200px;background:#1b2d4c;border:0;color:#fff;min-height:44px;padding:6px 12px;font-size:17px;-webkit-user-select:text;user-select:text}#crew .link button{background:var(--fire);color:var(--ink);margin:0}
 #shop h2 small{font-size:.6em;margin-left:14px;color:#c9d9f2;font-weight:600}
+
+/* Wer hat die Bombe? Nur für Terroristen. Am Handy zugleich der Knopf zum Wegwerfen */
+#bombinfo{display:inline-block;margin-top:4px;padding:3px 10px;background:rgba(13,26,48,.78);box-shadow:inset 4px 0 0 var(--red);font-size:17px;white-space:nowrap}#bombinfo[hidden]{display:none}#bombinfo.down{background:var(--red)}#hasbomb small{font-size:15px;opacity:.85}
+.touch #bombinfo{position:absolute;left:180px;top:62px;margin:0;font-size:16px}.touch #bombinfo.mine{pointer-events:auto;background:var(--red);padding:9px 14px;box-shadow:none}.touch:has(#bombinfo:not([hidden])) #feed{top:112px}.touch.talk #bombinfo:not(.mine),.dead.touch.report #bombinfo{display:none}
+.flat #bombinfo{left:132px;top:60px}.flat:has(#bombinfo:not([hidden])) #feed{top:98px}.flat:has(#bombinfo:not([hidden])) #feed div:nth-last-child(n+2){display:none}

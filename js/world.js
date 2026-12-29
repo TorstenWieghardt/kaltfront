@@ -1,6 +1,7 @@
 // Baut das Dorf aus map.js: Fachwerkhäuser, Kirche, Autos, Bäume, Gelände. Nur Optik, keine Regeln.
 import * as THREE from './three.js';
-import { W, D, KINDS, rects, SITES, heightAt } from './map.js';
+import { W, D, KINDS, rects, SITES, HOUSES, heightAt } from './map.js';
+import { walkIn } from './haus.js';
 import { LOW, R, Geo, canvas, tex, photo, stuff, dress, noise, fbm } from './mat.js';
 
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), step = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
@@ -111,9 +112,11 @@ export function buildWorld(scene) {
   };
   const planks2 = (P, a, b, s, y0, y1, n, len, k) => on('planks').quad(P(b, s, y0), P(a, s, y0), P(a, 0, y1), P(b, 0, y1), n, [[0, 0], [len, 0], [len, k / 1.8], [0, k / 1.8]], [.3, .26, .23]);
 
-  const ghost = (a, b) => clamp(a * 7 + b * 13, 0, 1e9), trees = [], sill = .72;
+  const ghost = (a, b) => clamp(a * 7 + b * 13, 0, 1e9), trees = [], lamps = [], sill = .72;
   for (const [x, z, w, d, kind, v = 0] of rects) {
     const h = KINDS[kind], cx = x + w / 2, cz = z + d / 2, X = w >= d, L = Math.max(w, d), T = M4(cx, 0, cz, X ? 0 : Math.PI / 2);
+    const open2 = kind === 'house' && HOUSES.find(q => q.x === x && q.z === z);
+    if (open2) { lamps.push(...walkIn(open2, { on, crate, pillow, drift, roof, frameOf, wood: WOOD[(x + z) % 4], plaster: WALL[(x * 3 + z + v) % 4], shutter: SHUT[(x + z * 2) % 4] })); continue; }
     if (kind === 'house') {
       let q = ghost(x, z) + v; const barn = v === 3, wc = WOOD[(x + z) % 4], pc = WALL[(x * 3 + z + v) % 4], sc = SHUT[(x + z * 2) % 4];
       if (barn) wall('stone', x - .03, z - .03, w + .06, d + .06, 0, sill, 2.2, [.62, .60, .58]);
@@ -212,10 +215,15 @@ export function buildWorld(scene) {
     const m = M4(x, 0, z), i = on('iron'), c = '#1c1e22'; i.cyl(m, 0, .25, 0, .06, .11, .5, c, 10).cyl(m, 0, 1.9, 0, .035, .05, 3.3, c, 10).cyl(m, 0, .54, 0, .08, .08, .06, c, 10).cyl(m, 0, 3.5, 0, .1, .04, .12, c, 8).cyl(m, 0, 4.08, 0, .03, .22, .2, c, 6).cyl(m, 0, 4.22, 0, .015, .03, .12, c, 6); for (let k = 0; k < 6; k++) { const a = k * 1.047; i.cyl(m, Math.cos(a) * .15, 3.78, Math.sin(a) * .15, .009, .008, .42, c, 4); } on('bulb').cyl(m, 0, 3.76, 0, .075, .055, .26, '#ffc070', 8); on('pane').cyl(m, 0, 3.77, 0, .145, .115, .4, [1, 1, 1], 6); pillow(0, 0, .34, .34, 4.1, .07, m); glows.push([x, 3.76, z]);
   }
 
+  glows.push(...lamps);
+
   // ---- Materialien und Netze ----
   const std = (o, d) => dress(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }), d || {}), pane = glass => tex(canvas(128, 160, g => { const q = g.createLinearGradient(0, 0, 0, 160); q.addColorStop(0, glass ? '#a8662a' : '#d98a3c'); q.addColorStop(.55, glass ? '#c47e34' : '#f0b060'); q.addColorStop(1, '#7a4418'); g.fillStyle = q; g.fillRect(0, 0, 128, 160); if (glass) { for (let i = 0; i < 90; i++) { g.fillStyle = `hsla(${[28, 40, 14, 205, 350][i % 5]},${R(75, 45)}%,${R(52, 24)}%,.55)`; g.fillRect(R(128) & ~15, R(160) & ~15, 16, 16); } } else { for (const s of [0, 1]) for (let i = 0; i < 9; i++) { g.fillStyle = `rgba(${i % 2 ? '236,214,182' : '150,110,76'},.5)`; const w = 5.5 - i * .15; g.beginPath(); const x = s ? 128 - i * 5 : i * 5; g.moveTo(x, 0); g.lineTo(x + (s ? -w : w), 0); g.lineTo(x + (s ? -w * .4 : w * .4) * (1 - i / 9), 160); g.lineTo(s ? 128 : 0, 160); g.fill(); } g.fillStyle = 'rgba(40,22,12,.75)'; g.fillRect(50, 118, 9, 42); g.beginPath(); g.ellipse(54, 108, 15, 17, 0, 0, 7); g.fill(); } }));
   const litM = t => new THREE.MeshStandardMaterial({ color: 0x201408, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .95, roughness: .12 });
+  // Lampenschein in den Häusern: ohne echte Lichter, nur als Aufhellung im Material
+  const glow = `vec3 ld; float lg = 0.; ${lamps.map(q => `ld = vec3(${q.map(v => v.toFixed(2))}) - vWp; if (ld.y > -.2 && ld.y < 2.6) lg += 1. / (1. + dot(ld, ld) * .3);`).join(' ')} diffuseColor.rgb *= 1. + vec3(1.5, .95, .42) * lg;`;
   const mats = {
+    inner: () => stuff('putz', { rough: .95, bump: .9, vary: .3, extra: glow }), floor: () => stuff('bretter', { rough: .72, bump: 1.2, vary: .3, extra: glow }), beam: () => stuff('balken', { rough: .82, bump: 1.4, vary: .22, extra: glow }), // innen, ohne Schnee
     plaster: () => stuff('putz', { rough: .95, bump: 1.3, vary: .28 }), stone: () => stuff('stein', { color: 0xd2d2d6, rough: .9, bump: 1.4, snow: .45, vary: .3 }), wood: () => stuff('balken', { rough: .82, bump: 1.6, vary: .22, snow: .2 }), planks: () => stuff('bretter', { rough: .85, bump: 1.4, vary: .22, snow: .3 }), brick: () => stuff('ziegel', { rough: .92, bump: 0, snow: .35 }),
     snow: () => stuff('schnee', { rough: .78, bump: 1.1, vary: .06, color: new THREE.Color(1.55, 1.62, 1.74) }), pave: () => stuff('pflaster', { rough: .8, snow: .72, vary: .25 }), bark: () => stuff('rinde', { rough: .95, bump: 0, vary: .2 }), slate: () => std({ color: 0x3a4048, roughness: .7 }, { snow: 0, vary: .4, extra: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8,.85,.92), smoothstep(.4,.6, fb(vec2(atan(vWp.x-48., vWp.z-3.5)*2.2, vWp.y*.9))) * .85);' }),
     paint: () => std({ roughness: .34, metalness: .35, envMapIntensity: 1.2 }, { snow: .3, vary: .12, extra: 'float dirt = smoothstep(.95, .25, vWp.y + (fb(vWp.xz*3.+vWp.y*2.)-.5)*.6); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.36,.37,.39), dirt * .5);' }), dark: () => std({ roughness: .8 }, { snow: .1 }), lamp: () => std({ roughness: .15, metalness: .1 }), iron: () => std({ roughness: .5, metalness: .65 }, { snow: .1 }), sack: () => std({ roughness: .98 }, { snow: .3, vary: .4, extra: 'diffuseColor.rgb *= .86 + .28 * vn(vec2(vWp.x + vWp.z, vWp.y) * 60.);' }),
