@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kaltfront</title>
+<meta name="claude:search" content="Kaltfront ist ein 3D-Egoshooter im Browser, ähnlich wie Counter-Strike: Terroristen gegen Antiterroreinheit in einem verschneiten Fachwerkdorf. Man spielt 5 gegen 5 mit Bots, legt oder entschärft die Bombe, verdient Geld und kauft Waffen und Granaten. Dazu gibt es Dauergefecht und Jeder gegen jeden, auch online mit Freunden und ohne Bots. Maus und Tastatur oder Touch.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="menu">
+<div id="stage">
+<canvas id="view"></canvas>
+
+<div id="under" aria-hidden="true"><div id="hurt"></div><div id="fog"></div><div id="scope"><b></b></div><div id="white"></div></div>
+
+<div id="hud" aria-hidden="true">
+  <div id="tip"></div><div id="report"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div><div id="mark"><i></i><i></i></div>
+  <div id="dirs"></div>
+  <div id="top"><div class="team" id="t0"><em></em><b>0</b></div><div id="clock"><strong>1:45</strong><small></small></div><div class="team" id="t1"><b>0</b><em></em></div></div>
+  <div id="left"><canvas id="radar" width="320" height="224"></canvas><div id="place"></div><div id="cash"></div></div>
+  <div id="feed"></div>
+  <div id="msg"><h2></h2><p></p></div>
+  <div id="act"><span></span><div><i></i></div></div>
+  <div id="life"><div><b id="hp">100</b><small>Leben</small></div><div id="ar"><b>0</b><small>Weste</small></div><div id="hasbomb">Bombe</div></div>
+  <div id="arms"><div id="ammo"><b>30</b><span>/ 90</span></div><div id="gun"></div><div id="slots"></div></div>
+  <div id="shop"></div><div id="board"></div>
+</div>
+
+<div id="touch">
+  <div id="stick"><i></i><b>Dauerlauf</b></div>
+  <button data-k="fire2" aria-label="Feuer"><svg viewBox="0 0 24 24"><path d="M9 21V10c0-4 1.5-6.500 3-8 1.500 1.500 3 4 3 8v11zM8 18h8"/></svg><span>Feuer</span></button>
+  <button data-k="fire" class="big" aria-label="Feuer"><svg viewBox="0 0 24 24"><path d="M9 21V10c0-4 1.5-6.500 3-8 1.500 1.500 3 4 3 8v11zM8 18h8"/></svg><span>Feuer</span></button>
+  <button data-k="alt" aria-label="Zoom"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v7M12 16v7M1 12h7M16 12h7"/></svg><span>Zoom</span></button>
+  <button data-k="jump" aria-label="Sprung"><svg viewBox="0 0 24 24"><path d="M12 17V3M6 9l6-6 6 6M5 21h14"/></svg><span>Sprung</span></button>
+  <button data-k="duck" aria-label="Ducken"><svg viewBox="0 0 24 24"><path d="M12 3v12M6 9l6 6 6-6M5 21h14"/></svg><span>Ducken</span></button>
+  <button data-k="reload" aria-label="Laden"><svg viewBox="0 0 24 24"><path d="M19 8a8 8 0 1 0 1 6M20 3v6h-6"/></svg><span>Laden</span></button>
+  <button data-k="use" aria-label="Aktion"><svg viewBox="0 0 24 24"><path d="M7 12V6a1.500 1.500 0 0 1 3 0V3.500a1.500 1.500 0 0 1 3 0V6a1.500 1.500 0 0 1 3 0v3a1.500 1.500 0 0 1 3 0v6c0 4-2.500 7-6 7-4 0-5-2-9-8 1-1.500 2-1 3 0z"/></svg><span>Aktion</span></button>
+  <button data-k="shop" aria-label="Kaufen"><svg viewBox="0 0 24 24"><path d="M2 4h3l3 11h10l3-8H6M9 20h.1M17 20h.1"/></svg><span>Kaufen</span></button>
+  <button data-k="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg><span>Pause</span></button>
+</div>
+
+</div>
+
+<main id="menu">
+  <h1 id="title">Kaltfront</h1>
+  <svg id="front" viewBox="0 0 400 26" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <p id="lead">Fünf gegen fünf im verschneiten Eisbach. Leg die Bombe oder halte die Stellung.</p>
+  <div id="opts">
+    <fieldset id="o-mode"><legend>Modus</legend><label><input type="radio" name="mode" value="bombe" checked>Bombe</label><label><input type="radio" name="mode" value="gefecht">Dauergefecht</label><label><input type="radio" name="mode" value="ffa">Jeder gegen jeden</label></fieldset>
+    <fieldset id="o-start"><legend>Du beginnst als</legend><label><input type="radio" name="start" value="0" checked>Terrorist</label><label><input type="radio" name="start" value="1">Antiterror</label></fieldset>
+    <fieldset id="o-level"><legend>Bots</legend><label><input type="radio" name="level" value="leicht">Leicht</label><label><input type="radio" name="level" value="mittel" checked>Mittel</label><label><input type="radio" name="level" value="schwer">Schwer</label></fieldset>
+    <fieldset id="o-aim"><legend>Zielhilfe am Handy</legend><label><input type="radio" name="aim" value="aus">Aus</label><label><input type="radio" name="aim" value="leicht" checked>Leicht</label><label><input type="radio" name="aim" value="stark">Stark</label></fieldset>
+  </div>
+  <div id="go"><button id="play">Spielen</button><button id="friends">Mit Freunden</button><button id="watch" class="quiet">Bots zuschauen</button><button id="quit" class="quiet">Zum Menü</button></div>
+  <section id="online">
+    <h2>Mit Freunden</h2>
+    <label id="namebox">Dein Name <input id="name" maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="Name im Spiel"></label>
+    <div id="rooms"></div>
+    <div id="crew"></div>
+    <fieldset id="o-omode"><legend>Modus</legend><label><input type="radio" name="omode" value="ffa" checked>Jeder gegen jeden</label><label><input type="radio" name="omode" value="gefecht">Teamgefecht</label><label><input type="radio" name="omode" value="bombe">Bombe</label></fieldset>
+    <fieldset id="o-obots"><legend>Bots</legend><label><input type="radio" name="obots" value="keine" checked>Keine</label><label><input type="radio" name="obots" value="leicht">Leicht</label><label><input type="radio" name="obots" value="mittel">Mittel</label><label><input type="radio" name="obots" value="schwer">Schwer</label></fieldset>
+    <div class="row"><button id="host">Neues Spiel öffnen</button><button id="begin">Spiel starten</button><button id="back" class="quiet">Zurück</button></div>
+  </section>
+  <div id="sliders"><label class="pc">Maus <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label><label class="tc">Umsehen <input id="looksens" type="range" min="0.3" max="2.5" step="0.05" value="1"></label><label class="tc">Im Zoom <input id="zoomsens" type="range" min="0.3" max="2.5" step="0.05" value="1"></label><label>Ton <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label></div>
+  <dl id="keys"></dl>
+  <p id="note" role="status"></p>
+</main>
+<div id="load">Kaltfront lädt das Dorf</div>
+<script>
+  // Meldet sich, falls das Spiel gar nicht startet
+  window.fail = function (t) { var l = document.getElementById('load'); if (l) { l.hidden = false; l.textContent = t; } };
+  window.addEventListener('error', function (e) { if (!window.started) fail('Das Spiel konnte nicht starten: ' + (e.message || 'Eine Datei wurde nicht geladen.')); }, true);
+  window.addEventListener('unhandledrejection', function (e) { if (!window.started) fail('Das Spiel konnte nicht starten: ' + e.reason); });
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
